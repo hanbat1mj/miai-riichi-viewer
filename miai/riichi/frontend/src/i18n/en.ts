@@ -342,6 +342,8 @@ export const en = {
   colRating: 'Rating',
   ratingStars: (stars: number) => `${stars} of 5 stars`,
   gameResult: "Game result",
+  colTotal: 'Total',
+  reviewByHand: 'Hand by hand',
   colSkill: "Skill",
   colLuck: "Luck",
   luckHelp: "Skill: what your moves gave up against Miai's picks. Luck: everything else — deals, draws and the other players.",

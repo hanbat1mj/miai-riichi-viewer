@@ -19,7 +19,7 @@ import { CloseButton, GamePaneHeader, PanelBoundary, StepIcon, useStrings } from
 import type { CanvasLayout } from '@miai/ui';
 import type { ReviewHover } from '../board/handInteraction';
 import { portraitReviewTracks, roomRows } from './roomLayout';
-import { ReviewReport } from './Report';
+import { ReviewReport, Stars, starsFor } from './Report';
 import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, OddsSwitch, useDecisionView } from './DecisionView';
 import { decisionAt, readReview } from './reviewStep';
 import { useOriginalLink } from '../web/Web';
@@ -31,7 +31,7 @@ import { gameChange } from '../board/replay';
 import type { HandSummary } from '../board/replay';
 import { Fit } from '../Fit';
 import { WEB } from '../web/edition';
-import { closeness, luckOf, modeName, policyOnly, signedPt } from './review';
+import { closeness, lossesOf, luckOf, modeName, policyOnly, REWARD_UNIT, signedPt } from './review';
 import type { Belief } from './review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
 import { placeNames, tableNames } from '../board/live';
@@ -129,7 +129,7 @@ function namedLine(line: (...names: string[]) => string, names: string[], key: n
   const parts = line(...names.map((_, i) => `${SLOT}${i}${SLOT}`)).split(SLOT);
   return (
     <div className="result-line" key={key} title={line(...names)}>
-      {parts.map((part, i) => (i % 2 ? <span className="nm" key={i}>{names[Number(part)]}</span> : part))}
+      <Fit>{parts.map((part, i) => (i % 2 ? <span className="nm" key={i}>{names[Number(part)]}</span> : part))}</Fit>
     </div>
   );
 }
@@ -148,10 +148,19 @@ function handResult(t: RiichiStrings, hand: HandSummary, names: string[]): JSX.E
 function HandColumns(): JSX.Element {
   return (
     <colgroup>
-      <col style={{ width: '16%' }} /><col style={{ width: '27%' }} /><col style={{ width: '11%' }} />
-      <col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '12%' }} /><col style={{ width: '12%' }} />
+      <col style={{ width: '13%' }} /><col style={{ width: '23%' }} /><col style={{ width: '11%' }} />
+      <col style={{ width: '11%' }} /><col style={{ width: '10%' }} /><col style={{ width: '14%' }} />
+      <col style={{ width: '9%' }} /><col style={{ width: '9%' }} />
     </colgroup>
   );
+}
+
+/** A hand's or the game's stars in the hands table, from its mean loss per judged decision; the figure is in the tip. */
+function HandStars(props: { mean: number | null }): JSX.Element {
+  const t = useStrings(strings);
+  if (props.mean === null) return <>–</>;
+  const stars = starsFor(props.mean);
+  return <span title={stars.toFixed(1)}><Stars stars={stars} label={t.ratingStars(stars)} /></span>;
 }
 
 /** A step button's label with its "◀" or "▶" drawn (StepIcon) rather than typed. */
@@ -238,14 +247,16 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const before = (list: number[]) => wrap([...list].reverse().find(i => i < idx) ?? list[list.length - 1]);
   const after = (list: number[]) => wrap(list.find(i => i > idx) ?? list[0]);
 
-  // Per hand: the judged decisions, how near they are to Miai's moves, the bad moves.
-  const perHand = hands.map(() => ({ judged: 0, agreement: 0, bad: 0 }));
+  // Per hand: the judged decisions, how near they are to Miai's moves, the bad moves, what they gave up in pt (null where unknown).
+  const perHand = hands.map(() => ({ judged: 0, agreement: 0, bad: 0, loss: 0 as number | null }));
   for (const [step, d] of byStep) {
     if (d.matched === null) continue;
     const row = perHand[steps[step].hand];
     row.judged += 1;
     row.agreement += closeness(d);
     row.bad += d.bad ? 1 : 0;
+    const pick = d.options[0].reward, made = d.played === null ? null : d.options[d.played].reward;
+    row.loss = row.loss === null || pick === null || made === null ? null : row.loss + (pick - made) / REWARD_UNIT;
   }
 
   const toggleHands = () => { setShowHands(v => !v); setShowTurns(false); };
@@ -345,6 +356,9 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const gamePoints = gameChange(review.events, hands, viewer);
   // The split is the reviewed seat's alone, and only where it has a row for every hand.
   const split = viewer === review.seat ? luckOf(review) : null;
+  const losses = lossesOf(review);
+  // The hands table is narrow, so it names the players by where they sit from the seat its title names.
+  const places = placeNames(steps[0], seating.names.length, viewer, t);
   const luck = split !== null && split.hands.length === hands.length ? split : null;
   return (
     <div className={`rr-room review playing${policy ? ' policy-only' : ''}`} style={props.layout.portrait ? { gridTemplateRows: portraitReviewTracks } : undefined}>
@@ -387,27 +401,17 @@ export function RoomView(props: RoomViewProps): JSX.Element {
           {st.kind === 'end' && st.word === 'draw' && <PanelBoundary name="draw panel" shows={idx}><DrawPanel review={review} state={st} viewer={viewer} /></PanelBoundary>}
           {st.kind === 'nagashi' && <PanelBoundary name="nagashi panel" shows={idx}><NagashiPanel review={review} state={st} viewer={viewer} /></PanelBoundary>}
           {st.kind === 'final' && <PanelBoundary name="final panel" shows={idx}><FinalPanel review={review} state={st} viewer={viewer} /></PanelBoundary>}
-          {st.kind === 'summary' && !showHands && <ReviewReport review={review} hands={hands} />}
+          {st.kind === 'summary' && !showHands && <ReviewReport review={review} hands={hands} onHands={toggleHands} />}
           {showTurns && !showHands && (
             <TurnsWindow external={external} review={review} view={view} byStep={byStep} hand={st.hand} step={idx} onGo={at => { go(at); setShowTurns(false); }}
               title={t.roundShort(WIND_INDEX[hands[st.hand].bakaze] ?? 0, hands[st.hand].kyoku)} onClose={() => setShowTurns(false)} />
           )}
           {showHands && (
-            // The other games' scoreboard: the game's totals in the header, a row per hand below.
-            <div className="popout scoreboard" role="dialog" aria-label={t.scoreboard}>
+            // The other games' scoreboard: a row per hand, the game's totals in a row of the same columns under them.
+            <div className="popout scoreboard hand-list" role="dialog" aria-label={t.scoreboard}>
               <div className="scoreboard-header">
                 <h3>{t.scoreboard} · {review.names[viewer]}</h3>
-                <div className="scoreboard-header-right">
-                  <div className="scoreboard-totals">
-                    <span className="totals-label">{t.colPoints}</span>
-                    <span className={`totals-value ${tone(gamePoints)}`}>{signed(gamePoints)}</span>
-                    <span className="totals-label">{t.colAgreement}</span>
-                    <span className="totals-value">{t.rate(total.agreement, total.decisions)}</span>
-                    <span className="totals-label">{t.colBadRate}</span>
-                    <span className={`totals-value ${total.bad ? 'neg' : ''}`}>{t.rate(total.bad, total.decisions)}</span>
-                  </div>
-                  <CloseButton label={t.closeScoreboard} onClick={() => setShowHands(false)} />
-                </div>
+                <CloseButton label={t.closeScoreboard} onClick={() => setShowHands(false)} />
               </div>
               {/* The other games' scoreboard shape: a fixed frame, the column heads still, the hands scrolling
                   under them; one colgroup keeps the two tables' columns together. */}
@@ -419,6 +423,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
                       <tr>
                         <th><Fit>{t.colHand}</Fit></th><th><Fit>{t.colResult}</Fit></th><th className="num"><Fit>{t.colPoints}</Fit></th>
                         <th className="num"><Fit>{t.colAgreement}</Fit></th><th className="num"><Fit>{t.colBadRate}</Fit></th>
+                        <th className="rating"><Fit>{t.colRating}</Fit></th>
                         <th className="num" title={t.luckHelp}><Fit>{t.colSkill}</Fit></th><th className="num" title={t.luckHelp}><Fit>{t.colLuck}</Fit></th>
                       </tr>
                     </thead>
@@ -435,16 +440,33 @@ export function RoomView(props: RoomViewProps): JSX.Element {
                           <tr key={i} className={`open ${st.hand === i ? 'on' : ''}`} onClick={() => { go(hand.start); setShowHands(false); }}>
                             {/* The round's name is the row's button, for the keyboard; a click anywhere on the row opens it too. */}
                             <td><button type="button" className="row-open"><Fit>{t.roundShort(WIND_INDEX[hand.bakaze] ?? 0, hand.kyoku)}{hand.honba ? t.honba(hand.honba) : ''}</Fit></button></td>
-                            <td>{handResult(t, hand, review.names)}</td>
+                            <td>{handResult(t, hand, places)}</td>
                             <td className={`num ${tone(points)}`}>{signed(points)}</td>
                             <td className="num">{row.judged ? t.rate(row.agreement, row.judged) : '–'}</td>
                             <td className={`num ${row.bad ? 'neg' : ''}`}>{row.judged ? t.rate(row.bad, row.judged) : '–'}</td>
+                            <td className="rating"><HandStars mean={row.judged && row.loss !== null ? row.loss / row.judged : null} /></td>
                             <td className={`num ${luck && luck.hands[i].skill < -0.05 ? 'neg' : ''}`}>{luck ? signedPt(luck.hands[i].skill) : '–'}</td>
                             <td className={`num ${luck ? tone(Math.round(luck.hands[i].luck * 10)) : ''}`}>{luck ? signedPt(luck.hands[i].luck) : '–'}</td>
                           </tr>
                         );
                       })}
                     </tbody>
+                  </table>
+                </div>
+                <div className="scoreboard-foot-wrap">
+                  <table className="scoreboard-table sum">
+                    <HandColumns />
+                    <tfoot>
+                      <tr>
+                        <td colSpan={2}>{t.colTotal}</td>
+                        <td className={`num ${tone(gamePoints)}`}>{signed(gamePoints)}</td>
+                        <td className="num">{t.rate(total.agreement, total.decisions)}</td>
+                        <td className={`num ${total.bad ? 'neg' : ''}`}>{t.rate(total.bad, total.decisions)}</td>
+                        <td className="rating"><HandStars mean={losses?.mean ?? null} /></td>
+                        <td className={`num ${luck && luck.skill < -0.05 ? 'neg' : ''}`}>{luck ? signedPt(luck.skill) : '–'}</td>
+                        <td className={`num ${luck ? tone(Math.round(luck.luck * 10)) : ''}`}>{luck ? signedPt(luck.luck) : '–'}</td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               </div>

@@ -331,6 +331,8 @@ export const ko: RiichiStrings = {
   colRating: '평가',
   ratingStars: (stars: number) => `별 5개 중 ${stars}개`,
   gameResult: "대국 결과",
+  colTotal: '전체',
+  reviewByHand: '국별로 보기',
   colSkill: "실력",
   colLuck: "운",
   luckHelp: "실력: Miai 1순위 수 대비 내 판단으로 잃은 기대값. 운: 그 밖의 전부(배패·쯔모·상대 플레이).",

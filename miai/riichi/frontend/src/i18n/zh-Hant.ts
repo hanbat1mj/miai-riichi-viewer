@@ -331,6 +331,8 @@ export const zhHant: RiichiStrings = {
   colRating: '評價',
   ratingStars: (stars: number) => `${stars} 星（滿分 5 星）`,
   gameResult: "對局結果",
+  colTotal: '全場',
+  reviewByHand: '逐局查看',
   colSkill: "實力",
   colLuck: "運氣",
   luckHelp: "實力：與 Miai 首選相比，自己的判斷損失的期望值。運氣：其餘一切（配牌、摸牌、對手打法）。",

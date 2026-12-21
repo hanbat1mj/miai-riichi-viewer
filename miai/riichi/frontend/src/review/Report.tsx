@@ -127,7 +127,7 @@ function LossBasis(props: { placePoints: readonly number[]; pointsPerPt: number 
   );
 }
 
-export function ReviewReport(props: { review: Review; hands: HandSummary[] }): JSX.Element {
+export function ReviewReport(props: { review: Review; hands: HandSummary[]; onHands: () => void }): JSX.Element {
   const t = useStrings(strings);
   const { review, hands } = props;
   const total = review.summary;
@@ -177,6 +177,7 @@ export function ReviewReport(props: { review: Review; hands: HandSummary[] }): J
           <div className="stat" key={label}><span className="stat-name"><Fit>{label}</Fit>{help}</span><span className="num">{value}</span></div>
         ))}
       </div>
+      <button type="button" className="report-hands" onClick={props.onHands}>{t.reviewByHand}</button>
     </div>
   );
 }

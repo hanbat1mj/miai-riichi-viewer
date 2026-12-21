@@ -4,7 +4,7 @@ This is a modified copy of [Miai Riichi Viewer](https://github.com/nanomena/miai
 
 It runs at [miai.gmsin.dev](https://miai.gmsin.dev/). Changed by hanbat1mj between 2026-12-17 and 2026-12-21:
 
-- **Reviews:** star rating, bad-move and very-bad-move rates, final place, and how much of the result was luck or skill, for the game and each hand. A review opens on its summary.
+- **Reviews:** star rating, bad-move and very-bad-move rates, final place, and how much of the result was luck or skill, for the game and each hand, all in one table. A review opens on its summary.
 - **Languages:** Korean. Text that is too long for its place is narrowed instead of wrapped.
 - **Logs:** Riichi City logs by id, read through CityLogs. Mahjong Soul links in the web edition, opened by the game itself in a window of the server's owner (`miai/riichi/majsoul.py`, `majsoul_window.py`).
 - **Web edition:** no tables to play at, only reviews. A public server (`miai/riichi/web`) and a static page (`npm run build:web`) that names the original, this source and what is kept. The server keeps no logs or reviews: it deletes them about 10 minutes after they are done, and the reader's own browser keeps the reviews. The page's design is changed accordingly, and its icon and preview picture are its own.

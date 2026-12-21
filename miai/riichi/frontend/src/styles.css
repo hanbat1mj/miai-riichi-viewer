@@ -900,8 +900,17 @@ button.center-meta:hover .left { color: var(--text); }
 .popout.scoreboard .scoreboard-table td.pos { color: var(--good); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 .popout.scoreboard .scoreboard-table td.neg { color: var(--bad); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 /* ---------- the review summary, after NAGA's game report ---------- */
-.settle.report { top: 128px; height: 304px; grid-template-rows: 32px 60px 160px; }
-.settle.report.with-luck { top: 112px; height: 336px; grid-template-rows: 32px 60px 20px 160px; }
+.settle.report { top: 108px; height: 344px; grid-template-rows: 32px 60px 160px 28px; }
+.settle.report.with-luck { top: 92px; height: 376px; grid-template-rows: 32px 60px 20px 160px 28px; }
+.report-hands { border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-panel); color: var(--text); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); cursor: pointer; }
+.report-hands:hover { background: var(--bg-page); }
+/* The hands table has two columns more than the other windows: wider by 30px a side, still centred. */
+.popout.scoreboard.hand-list { left: 23px; width: 592px; }
+.scoreboard-foot-wrap { flex: none; overflow-y: hidden; scrollbar-gutter: stable; }
+.scoreboard-foot-wrap .sum tfoot td { border-top: 1px solid var(--border-strong); }
+.popout .sum .rating { text-align: center; }
+.popout .sum .rating .stars { gap: 1px; vertical-align: middle; transform: translateY(-1.5px); }
+.popout .sum .rating .stars > svg { width: 12px; height: 12px; }
 .fit { display: block; min-width: 0; max-width: 100%; white-space: nowrap; }
 .fit-line { display: inline-block; white-space: nowrap; }
 .stat-name .fit { flex: 0 1 auto; }

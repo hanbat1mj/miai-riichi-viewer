@@ -331,6 +331,8 @@ export const ja: RiichiStrings = {
   colRating: '評価',
   ratingStars: (stars: number) => `5つ星中${stars}`,
   gameResult: "対局結果",
+  colTotal: '全体',
+  reviewByHand: '局ごとに見る',
   colSkill: "実力",
   colLuck: "運",
   luckHelp: "実力：Miaiの最善手に対して自分の判断で失った期待値。運：それ以外すべて（配牌・ツモ・他家の打牌）。",
