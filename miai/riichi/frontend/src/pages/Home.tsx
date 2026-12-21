@@ -174,7 +174,8 @@ export default function Home(props: HomeProps): JSX.Element {
   const linkReady = canReadLink(kind, services) || (hosted && kind === 'majsoul' && services === null);
   // The hosted form accepts a pasted Majsoul link while configuration loads. The read itself waits for it.
   const majsoulDisabled = services?.majsoul_links === false;
-  const majsoulElsewhere = !hosted && kind === 'majsoul' && services?.majsoul_links !== true;
+  const majsoulElsewhere = !hosted && kind === 'majsoul'
+    && (services?.majsoul_links !== true || (WEB && error?.at === 'link'));
   const reviewHint = majsoulDisabled ? t.tenhouReviewHint : t.reviewHint;
   const reviewNotice = notice !== null ? t[notice]
     : kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null;
@@ -421,7 +422,7 @@ export default function Home(props: HomeProps): JSX.Element {
         {/* Always in its place: usable only for a link not read yet. The human check opens under it when needed. */}
         <div className="log-actions">
           {desktop && <a className="secondary-button" href="/library" onClick={e => { e.preventDefault(); props.navigate('/library'); }}>{library}</a>}
-          <ActionWithError error={error?.at === 'link' ? error.text : unread}>
+          <ActionWithError error={error?.at !== 'link' ? unread : WEB && majsoulElsewhere ? `${error.text} ${web.majsoul}` : error.text}>
             <button type="button" className="secondary-button" disabled={kind === 'review' ? busy !== null || linkLog !== null : !linkReady || linkLog !== null || busy !== null}
               onClick={() => (kind === 'review' ? onOpenReview(text) : onReadLink(text))}>
               {busy === 'link' ? t.readingLink : t.readLink}

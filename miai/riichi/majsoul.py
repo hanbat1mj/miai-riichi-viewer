@@ -14,11 +14,10 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Mahjong Soul games, read with an account of the server's own.
+"""Mahjong Soul games: their links, the game's messages, and its records as tenhou.net/6 logs.
 
-A shared link names a game and carries nothing of it: the game's server gives the record to a signed-in player only. The
-account file holds the sign-in token, never a password, and is written by ``python -m miai.riichi.majsoul FILE``, which
-its owner runs. Reads are few and spaced out, over one connection opened for them and closed after.
+A shared link names a game and carries nothing of it: the game's server gives the record to a signed-in player only. So
+the game itself opens the link, in a window of the server's owner (majsoul_window.py), and the server asks that window.
 
 The conversion to tenhou.net/6 follows tensoul (https://github.com/Equim-chan/tensoul, MIT) and
 tensoul-py-ng (https://github.com/unStatiK/tensoul-py-ng, MIT); see LICENSES.md.
@@ -26,36 +25,26 @@ tensoul-py-ng (https://github.com/unStatiK/tensoul-py-ng, MIT); see LICENSES.md.
 
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass
 import json
 import logging
-import os
 from pathlib import Path
 import re
+import socket
 import struct
-import sys
 import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
-
-from websockets.exceptions import WebSocketException
-from websockets.sync.client import connect
 
 from miai.server.errors import PlayerError
 
 log = logging.getLogger("miai.riichi.majsoul")
 
 SITE = "https://mahjongsoul.game.yo-star.com"
-PASSPORT = "https://passport.mahjongsoul.com"
-YOSTAR = 7  # the kind of sign-in a Yostar account makes
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
-TIMEOUT = 15
-READS_A_DAY = 100
-SPACING = 5  # seconds between two reads
+TIMEOUT = 20
+WAITING = 3  # links read or waiting at once: a visitor's request may last 100 seconds
 
 HOSTS = ("mahjongsoul.game.yo-star.com", "game.mahjongsoul.com", "game.maj-soul.com", "game.maj-soul.net")
 GAME = re.compile(r"([0-9a-z]{6}-[0-9a-z]{8}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{12})(?:_a?(\d+))?(?:_(\d))?")
@@ -271,6 +260,7 @@ class _Hand:
 
     def call(self, e: dict) -> None:
         *own, taken = [_tile(t) for t in e["tiles"]]
+        own.sort(key = lambda tile: (_plain_tile(tile), tile))
         seat = e["seat"]
         if e["type"] == 0:
             self.takes[seat].append(f"c{taken}{own[0]}{own[1]}")
@@ -391,169 +381,47 @@ def convert(protocol: Protocol, answer: dict, account: int | None) -> tuple[dict
 
 # --- The server ---------------------------------------------------------------------------------------------------------
 
-def _web(url: str, body: dict | None = None) -> dict:
-    request = urllib.request.Request(url, data = None if body is None else json.dumps(body).encode(), headers = {
-        "User-Agent": AGENT, "Origin": SITE, "Referer": SITE + "/", "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout = TIMEOUT) as answer:
+def _web(url: str) -> dict:
+    with urllib.request.urlopen(urllib.request.Request(url, headers = {"User-Agent": AGENT}), timeout = TIMEOUT) as answer:
         return json.load(answer)
 
 
-class SignInLost(Exception):
-    """The account must be signed in again by its owner."""
+class Definitions:
+    """The message definition of the game's current version, from its public files."""
+
+    def __init__(self) -> None:
+        self.version, self.protocol = "", None
+
+    def current(self) -> Protocol:
+        version = _web(f"{SITE}/version.json?randv={time.time_ns()}")["version"]
+        if version != self.version:
+            # The list of every file the game has is 12 MB: only the one line is kept.
+            place = _web(f"{SITE}/resversion{version}.json")["res"]["res/proto/liqi.json"]["prefix"]
+            self.protocol, self.version = Protocol(_web(f"{SITE}/{place}/res/proto/liqi.json")), version
+        return self.protocol
 
 
 class Reader:
-    """Reads games one at a time with the account in ``path``."""
+    """Asks the window for a game, over its local socket."""
 
     def __init__(self, path: Path) -> None:
-        self.path = path
-        self.lock = threading.Lock()
-        self.reads: deque[float] = deque()
-        self.version, self.protocol, self.gateways = "", None, []
-
-    @property
-    def configured(self) -> bool:
-        return self.path.is_file()
+        self.path, self.places = path, threading.BoundedSemaphore(WAITING)
 
     def read(self, link: Link) -> tuple[dict, int | None]:
-        with self.lock:
-            now = time.time()
-            while self.reads and self.reads[0] < now - 86400:
-                self.reads.popleft()
-            if len(self.reads) >= READS_A_DAY:
-                raise PlayerError("log_fetch_quota", "The day's Mahjong Soul reads are used up.")
-            if self.reads:
-                time.sleep(max(0, self.reads[-1] + SPACING - now))
-            self.reads.append(time.time())
-            try:
-                answer = self.fetch(link.game)
-                return convert(self.protocol, answer, link.account)
-            except SignInLost as error:
-                log.error("Mahjong Soul: the account must be signed in again (%s)", error)
-                raise PlayerError("log_fetch_quota", "Mahjong Soul games cannot be read now.") from None
-            except (OSError, WebSocketException, urllib.error.URLError) as error:
-                log.warning("Mahjong Soul could not be reached: %s", type(error).__name__)
-                raise PlayerError("log_fetch_failed", "Mahjong Soul could not be reached.") from None
-            except (KeyError, ValueError, IndexError, TypeError) as error:
-                # Never the record itself: it is somebody's game.
-                log.warning("A Mahjong Soul record could not be converted: %s", type(error).__name__)
-                raise PlayerError("log_unsupported", "The record could not be converted.") from None
-
-    def prepare(self) -> None:
-        """The game's current version, message definition and gateways."""
-        version = _web(f"{SITE}/version.json?randv={time.time_ns()}")["version"]
-        if version == self.version:
-            return
-        # The list of every file the game has is 12 MB: only the one line is kept.
-        files = _web(f"{SITE}/resversion{version}.json")["res"]
-        definition = _web(f"{SITE}/{files['res/proto/liqi.json']['prefix']}/res/proto/liqi.json")
-        settings = _web(f"{SITE}/{files['config.json']['prefix']}/config.json")
-        gateways = next(place for place in settings["ip"] if place["name"] == "player")["gateways"]
-        self.protocol, self.gateways = Protocol(definition), [g["url"] for g in gateways]
-        self.version = version
-
-    def fetch(self, game: str) -> dict:
-        self.prepare()
-        failed: Exception = OSError("no gateway")
-        for gateway in self.gateways:
-            try:
-                routes = _web(f"{gateway}/api/clientgate/routes?platform=Web&version={self.version}")["data"]["routes"]
-                route = min(routes, key = lambda r: (r["state"] != "idle", r["order"]))
-                with connect(f"wss://{route['domain']}/gateway", origin = SITE, user_agent_header = AGENT,
-                             open_timeout = TIMEOUT, close_timeout = 3, max_size = 32 << 20) as socket:
-                    call = _Calls(self.protocol, socket)
-                    call("Route", "requestConnection", type = 1, route_id = route["id"], timestamp = int(time.time() * 1000))
-                    self.sign_in(call)
-                    answer = call("Lobby", "fetchGameRecord", game_uuid = game, client_version_string = self.client)
-                    code = (answer["error"] or {}).get("code", 0)
-                    if code:
-                        log.warning("Mahjong Soul refused a record: %s", code)
-                        raise PlayerError("log_not_found", "Mahjong Soul has no such game.")
-                    if not answer["data"]:
-                        raise PlayerError("log_unsupported", "The record is too old to be read.")
-                    return answer
-            except (OSError, WebSocketException, urllib.error.URLError) as error:
-                failed = error
-        raise failed
-
-    @property
-    def client(self) -> str:
-        return "web-" + self.version.removesuffix(".w")
-
-    def sign_in(self, call: _Calls) -> int:
-        """Sign in with the kept token; the account's id."""
-        account = json.loads(self.path.read_text())
-        # The passport turns the kept token into one for this sign-in.
-        passport = _web(f"{PASSPORT}/user/login", dict(uid = account["uid"], token = account["token"], deviceId = account["device"]))
-        code = passport.get("accessToken")
-        if not code:
-            raise SignInLost(f"passport {passport.get('result')}")
-        granted = call("Lobby", "oauth2Auth", type = YOSTAR, code = code, uid = account["uid"], client_version_string = self.client)
-        token = granted["access_token"]
-        if not token:
-            raise SignInLost(f"auth {(granted['error'] or {}).get('code')}")
-        if not call("Lobby", "oauth2Check", type = YOSTAR, access_token = token)["has_account"]:
-            raise SignInLost("the account has no player yet")
-        player = call("Lobby", "oauth2Login", type = YOSTAR, access_token = token, reconnect = False,
-                      device = dict(platform = "pc", hardware = "pc", os = "mac", is_browser = True, software = "Chrome",
-                                    sale_platform = "web", user_agent = AGENT),
-                      random_key = account["device"].removeprefix("web|"), client_version = dict(resource = self.version),
-                      client_version_string = self.client, currency_platforms = [2], tag = "en")
-        if not player["account_id"]:
-            raise SignInLost(f"login {(player['error'] or {}).get('code')}")
-        return player["account_id"]
-
-
-class _Calls:
-    """Calls over one socket, each answered before the next."""
-
-    def __init__(self, protocol: Protocol, socket) -> None:
-        self.protocol, self.socket, self.count = protocol, socket, 0
-
-    def __call__(self, service: str, method: str, **values) -> dict:
-        shape = self.protocol.types[service]["methods"][method]
-        self.count += 1
-        body = self.protocol.encode("Wrapper", dict(name = f".lq.{service}.{method}", data = self.protocol.encode(shape["requestType"], values)))
-        self.socket.send(b"\x02" + struct.pack("<H", self.count) + body)
-        until = time.monotonic() + TIMEOUT
-        while True:
-            answer = self.socket.recv(timeout = max(0.01, until - time.monotonic()))
-            # Notices to the player (1) come in between.
-            if answer[0] == 3 and struct.unpack("<H", answer[1:3])[0] == self.count:
-                return self.protocol.decode(shape["responseType"], self.protocol.decode("Wrapper", answer[3:])["data"])
-
-
-# --- Signing in, by the account's owner -----------------------------------------------------------------------------------
-
-def main() -> None:
-    path = Path(sys.argv[1]).expanduser()
-    print("작혼 부계정으로 로그인합니다. 게임에 한 번 들어가 닉네임까지 만든 계정이어야 합니다.")
-    email = input("부계정 이메일: ").strip()
-    asked = _web(f"{PASSPORT}/account/auth_request", dict(account = email, lang = "en"))
-    if asked.get("code", asked.get("result")) not in (0, 200):
-        sys.exit(f"인증 메일을 보내지 못했습니다: {asked.get('message')} ({asked.get('code', asked.get('result'))})")
-    given = _web(f"{PASSPORT}/account/auth_submit", dict(account = email, code = input("메일로 온 코드: ").strip()))
-    given = given.get("data") or given
-    if not given.get("token") or not given.get("uid"):
-        sys.exit("코드가 맞지 않습니다. 처음부터 다시 해 주세요.")
-    draft = path.with_suffix(".new")
-    draft.unlink(missing_ok = True)
-    with os.fdopen(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
-        json.dump(dict(uid = str(given["uid"]), token = given["token"], device = f"web|{uuid.uuid4()}"), file)
-    try:
-        reader = Reader(draft)
-        reader.prepare()
-        routes = _web(f"{reader.gateways[0]}/api/clientgate/routes?platform=Web&version={reader.version}")["data"]["routes"]
-        with connect(f"wss://{routes[0]['domain']}/gateway", origin = SITE, user_agent_header = AGENT, open_timeout = TIMEOUT) as socket:
-            call = _Calls(reader.protocol, socket)
-            call("Route", "requestConnection", type = 1, route_id = routes[0]["id"], timestamp = int(time.time() * 1000))
-            reader.sign_in(call)
-    except SignInLost as error:
-        draft.unlink()
-        sys.exit(f"로그인하지 못했습니다: {error}")
-    draft.replace(path)
-    print("로그인했습니다.")
-
-
-if __name__ == "__main__":
-    main()
+        if not self.places.acquire(blocking = False):
+            raise PlayerError("log_fetch_busy", "Other Mahjong Soul games are being read.")
+        try:
+            with socket.socket(socket.AF_UNIX) as asking:
+                asking.settimeout(95)
+                asking.connect(str(self.path))
+                asking.sendall(json.dumps(dict(game = link.game, account = link.account)).encode() + b"\n")
+                with asking.makefile("rb") as stream:
+                    answer = json.loads(stream.readline())
+        except (OSError, ValueError) as error:
+            log.warning("The Mahjong Soul window did not answer: %s", type(error).__name__)
+            raise PlayerError("log_fetch_failed", "Mahjong Soul could not be reached.") from None
+        finally:
+            self.places.release()
+        if "error" in answer:
+            raise PlayerError(answer["error"], "Mahjong Soul gave no game.")
+        return answer["log"], answer["seat"]

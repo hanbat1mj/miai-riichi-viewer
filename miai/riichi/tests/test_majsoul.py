@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import json
+from pathlib import Path
+import queue
+import tempfile
+import threading
 import time
 
 import pytest
 
-from miai.riichi import majsoul
+from miai.riichi import majsoul, majsoul_window
 from miai.riichi.majsoul import Link, Protocol, Reader, convert, parse_link
 from miai.server.errors import PlayerError
 
@@ -22,7 +27,8 @@ def fields(**named):
 
 TYPES = dict(
     Wrapper = fields(name = "string", data = "bytes"),
-    Answer = fields(head = "Head", data = "bytes"),
+    Error = fields(code = "uint32"),
+    ResGameRecord = fields(error = "Error", head = "Head", data = "bytes"),
     Head = fields(config = "Config", accounts = "*Account", result = "End"),
     Account = fields(account_id = "uint32", seat = "uint32", nickname = "string"),
     End = fields(players = "*Player"), Player = fields(seat = "uint32"),
@@ -47,12 +53,16 @@ def wrapped(name, **values):
     return PROTOCOL.encode("Wrapper", dict(name = ".lq." + name, data = PROTOCOL.encode(name, values)))
 
 
-def answer(*records, **detail):
+def raw(*records, **detail):
     head = dict(config = dict(mode = dict(mode = 1, detail_rule = detail), meta = dict(mode_id = 0 if detail else 8)),
                 accounts = [dict(account_id = 100 + seat, seat = seat, nickname = "東南西北"[seat]) for seat in (2, 0, 1, 3)],
                 result = dict(players = [dict(seat = seat) for seat in range(4)]))
     data = wrapped("GameDetailRecords", actions = [dict(result = record) for record in records])
-    return PROTOCOL.decode("Answer", PROTOCOL.encode("Answer", dict(head = head, data = data)))
+    return dict(head = head, data = data)
+
+
+def answer(*records, **detail):
+    return PROTOCOL.decode("ResGameRecord", PROTOCOL.encode("ResGameRecord", raw(*records, **detail)))
 
 
 HAND = ["1m", "2m", "3m", "4m", "0m", "6m", "7m", "8m", "9m", "1p", "1p", "1p", "5z"]
@@ -100,22 +110,77 @@ def test_links():
         parse_link("https://game.mahjongsoul.com/?paipu=nothing")
 
 
-def test_reads_are_counted_and_a_lost_sign_in_is_told_as_unavailable(tmp_path, monkeypatch):
-    path = tmp_path / "majsoul.json"
-    reader = Reader(path)
-    assert not reader.configured
-    path.write_text(json.dumps(dict(uid = "1", token = "t", device = "web|d")))
-    assert reader.configured
-    monkeypatch.setattr(majsoul, "SPACING", 0)
+class Game:
+    """Stands in for Chrome: the game asks for the record of the link it is sent to, or for nothing."""
 
-    def lost(game):
-        raise majsoul.SignInLost("passport 1")
-    monkeypatch.setattr(reader, "fetch", lost)
+    page = "page"
+
+    def __init__(self, record):
+        self.record, self.events, self.process, self.calls = record, queue.Queue(), self, []
+
+    def poll(self):
+        return None
+
+    def frame(self, name, data, request = "1"):
+        self.events.put((f"Network.webSocketFrame{name}", dict(requestId = request, response = dict(opcode = 2, payloadData = base64.b64encode(data).decode()))))
+
+    def __call__(self, method, session = None, **params):
+        self.calls.append(method)
+        if "paipu=" in params.get("url", "") and self.record is not None:
+            self.frame("Sent", b"\x02\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = ".lq.Lobby.fetchGameRecord", data = b"")))
+            self.frame("Received", b"\x03\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = "", data = b"other")), "2")
+            self.frame("Received", b"\x01notice")
+            self.frame("Received", b"\x03\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = "", data = self.record)))
+        return {}
+
+
+DRAWN = [START, wrapped("RecordDiscardTile", seat = 0, tile = "9s"), wrapped("RecordHule", delta_scores = [-1000, 1000, 0, 0], hules = [
+    dict(seat = 1, fu = 30, count = 1, fans = [dict(id = 12, val = 1)], li_doras = [], point_rong = 1000)])]
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    monkeypatch.setattr(majsoul_window, "SPACING", 0)
+    monkeypatch.setattr(majsoul_window, "OPENING", 0.2)
+    monkeypatch.setattr(majsoul.Definitions, "current", lambda self: PROTOCOL)
+    record = PROTOCOL.encode("ResGameRecord", raw(*DRAWN))
+    return majsoul_window.Window(Game(record), tmp_path / "reads.json")
+
+
+def test_the_server_is_answered_by_the_window(window, monkeypatch):
+    with tempfile.TemporaryDirectory(dir = "/tmp") as folder:  # a socket's path is short
+        path = Path(folder) / "s"
+        threading.Thread(target = majsoul_window.serve, args = (window, path), daemon = True).start()
+        while not path.exists():
+            time.sleep(0.01)
+        reader = Reader(path)
+        log, seat = reader.read(Link(GAME, 101))
+        assert seat == 1 and log["log"][0][16][0] == "和了"
+        assert window.chrome.calls[-1] == "Page.navigate"  # away from the game
+        window.chrome.record = None
+        for _ in range(2):  # the second time the window rests
+            with pytest.raises(PlayerError) as refused:
+                reader.read(Link(GAME, None))
+            assert refused.value.code == "log_fetch_failed"
+        assert len(window.reads) == 2
+        for _ in range(majsoul.WAITING):
+            reader.places.acquire()
+        with pytest.raises(PlayerError) as refused:
+            reader.read(Link(GAME, None))
+        assert refused.value.code == "log_fetch_busy"
     with pytest.raises(PlayerError) as refused:
-        reader.read(Link(GAME, None))
-    assert refused.value.code == "log_fetch_quota"
-    reader.reads.extend([time.time()] * majsoul.READS_A_DAY)
-    monkeypatch.setattr(reader, "fetch", None)
-    with pytest.raises(PlayerError) as refused:
-        reader.read(Link(GAME, None))
-    assert refused.value.code == "log_fetch_quota"
+        Reader(path).read(Link(GAME, None))
+    assert refused.value.code == "log_fetch_failed"
+
+
+def test_reads_are_counted_across_restarts(window):
+    window.reads = [time.time()] * (majsoul_window.READS_A_DAY - 1)
+    window.read(Link(GAME, None))
+    again = majsoul_window.Window(window.chrome, window.counted)
+    assert majsoul_window.answer(again, json.dumps(dict(game = GAME)).encode()) == dict(error = "log_fetch_quota")
+
+
+def test_the_window_opens_games_only(window):
+    before = len(window.chrome.calls)
+    assert majsoul_window.answer(window, b'{"game": "../elsewhere"}') == dict(error = "link_unrecognized")
+    assert len(window.chrome.calls) == before

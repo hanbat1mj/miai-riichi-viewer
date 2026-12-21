@@ -13,4 +13,5 @@
 (deny network*)
 (allow network-bind (local ip "localhost:8040"))
 (allow network-inbound (local ip "localhost:8040"))
-(allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder"))
+(allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder")
+  (literal (string-append (param "ROOT") "/data/majsoul.sock")))

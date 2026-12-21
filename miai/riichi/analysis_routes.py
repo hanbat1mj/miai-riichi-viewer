@@ -262,7 +262,7 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
         text = link_in(body.link)
         reader = getattr(request.app.state, 'majsoul', None)
         try:
-            game = majsoul.parse_link(text) if reader is not None and reader.configured else None
+            game = majsoul.parse_link(text) if reader is not None else None
             if game is not None:
                 log, seat = await asyncio.to_thread(reader.read, game)
                 return JSONResponse({"log": log, "seat": seat})

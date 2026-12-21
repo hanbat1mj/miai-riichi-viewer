@@ -60,14 +60,14 @@ def main() -> None:
     parser.add_argument('--models', type = Path, required = True)
     parser.add_argument('--port', type = int, required = True)
     parser.add_argument('--origin', required = True)
-    parser.add_argument('--majsoul', type = Path, required = True, help = 'the account Mahjong Soul games are read with, if there')
+    parser.add_argument('--majsoul', type = Path, help = 'the socket of the Mahjong Soul window (majsoul_window.py)')
     args = parser.parse_args()
     args.data.mkdir(parents = True, exist_ok = True)
-    majsoul = Reader(args.majsoul)
+    majsoul = None if args.majsoul is None else Reader(args.majsoul)
     with (args.data / 'viewer.lock').open('ab') as lock:
         file_lock(lock.fileno(), wait = False)
         config = dict(installed(args.data.resolve(), args.models.resolve()), review_keep_days = KEEP_SECONDS / 86400,
-                      majsoul_links = majsoul.configured, faults_dir = None)  # a fault's evidence would be the game that met it
+                      majsoul_links = majsoul is not None, faults_dir = None)  # a fault's evidence would be the game that met it
         with application(config, SilentSender(), None, allowances = dict(reviews = REVIEWS, edits = EDITS)) as server:
             server.app.state.served_commit = running_commit()
             server.app.state.majsoul = majsoul
