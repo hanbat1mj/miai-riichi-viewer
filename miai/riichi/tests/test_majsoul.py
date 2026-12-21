@@ -220,6 +220,31 @@ def test_a_refused_record_closes_the_game(window):
     assert refused.value.code == "log_not_found" and window.chrome.started[-1] == BLANK
 
 
+def test_too_many_reads_are_followed_by_a_rest_that_grows(window, monkeypatch):
+    now = [time.time()]
+    monkeypatch.setattr(majsoul_window.time, "time", lambda: now[0])
+    given, line = window.chrome.record, json.dumps(dict(game = GAME)).encode()
+    window.chrome.record = PROTOCOL.encode("ResGameRecord", dict(error = dict(code = majsoul_window.REFUSED)))
+    window.warm()
+    for minutes in (10, 20, 40, 80, 160, 240, 240):
+        assert majsoul_window.answer(window, line) == dict(error = "log_fetch_resting")
+        window.settle()
+        started, reads = list(window.chrome.started), len(window.reads)
+        assert started[-1] == BLANK and not window.open
+        now[0] += minutes * 60 - 1
+        window = majsoul_window.Window(window.chrome, window.counted)  # a restart forgets none of it
+        assert majsoul_window.answer(window, line) == dict(error = "log_fetch_resting")
+        window.warm()
+        assert window.chrome.started == started and len(window.reads) == reads
+        now[0] += 2
+    window.chrome.record = given
+    assert "log" in majsoul_window.answer(window, line)
+    window.settle()
+    window.chrome.record = PROTOCOL.encode("ResGameRecord", dict(error = dict(code = majsoul_window.REFUSED)))
+    majsoul_window.answer(window, line)
+    assert window.refused_until == now[0] + majsoul_window.REFUSED_REST
+
+
 def test_a_lost_sign_in_leaves_the_game_to_its_owner(window):
     window.chrome.record = None
     with pytest.raises(PlayerError):

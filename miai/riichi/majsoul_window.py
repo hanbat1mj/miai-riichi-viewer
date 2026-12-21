@@ -58,6 +58,8 @@ OPENING = 45  # seconds the game may take to load and open a record
 RECORD = ".lq.Lobby.fetchGameRecord"
 SPACING, READS_A_DAY = 5, 100
 RESTING = 600  # seconds without a try after the game opened no record: its owner may have to sign in again
+REFUSED = 540  # the game's own code for asking for too many records
+REFUSED_REST, LONGEST_REST = 600, 4 * 3600  # seconds without a try after that, doubled with each refusal in a row
 IDLE = 1800  # seconds without a visitor after which the game is closed
 # Where a person clicks, on the game's own 1600 by 900 picture.
 LOGS, OTHER_LOGS, LINK_BOX, CONFIRM, LEAVE = (1152, 848), (1422, 79), (800, 383), (800, 599), (1529, 61)
@@ -121,7 +123,7 @@ class Chrome:
 
 
 class Window:
-    """One game at a time, a few a day. The count outlives a restart."""
+    """One game at a time, a few a day. The count, and the rest after a refusal, outlive a restart."""
 
     def __init__(self, chrome: Chrome, counted: Path, site: str = majsoul.SITE) -> None:
         self.chrome, self.counted, self.site = chrome, counted, site
@@ -129,6 +131,9 @@ class Window:
         self.definition = self.aside.submit(self.definitions.current)  # a first look, so that no visitor waits for it
         self.reads: list[float] = json.loads(counted.read_text()) if counted.is_file() else []
         self.rests_until = self.used = 0.0
+        self.refused_file = counted.with_name("refused.json")
+        refused = json.loads(self.refused_file.read_text()) if self.refused_file.is_file() else {}
+        self.refusals, self.refused_until = refused.get("in_a_row", 0), refused.get("until", 0.0)
         self.open = False  # the game runs, and its traffic is looked at
         self.ready = False  # its box for links stands open and empty
         self.replaying: str | None = None  # how the replay on screen was opened
@@ -141,6 +146,8 @@ class Window:
         self.reads = [at for at in self.reads if at > now - 86400]
         if len(self.reads) >= READS_A_DAY:
             raise PlayerError("log_fetch_quota", "The day's Mahjong Soul reads are used up.")
+        if now < self.refused_until:
+            raise PlayerError("log_fetch_resting", "Mahjong Soul gives no records for now.")
         if now < self.rests_until:
             raise PlayerError("log_fetch_failed", "The game opens no records now.")
         if self.reads:
@@ -158,7 +165,7 @@ class Window:
     def warm(self) -> None:
         """Somebody may ask soon."""
         self.used = time.time()
-        if self.open or self.used < self.rests_until:
+        if self.open or self.used < max(self.rests_until, self.refused_until):
             return
         self.start("")
         time.sleep(2)  # the lobby comes into view
@@ -324,13 +331,27 @@ class Window:
     def record(self, answer: dict) -> dict:
         code = (answer["error"] or {}).get("code", 0)
         if code:
-            self.close()  # the game shows an error over its box
             log.warning("Mahjong Soul refused a record: %s", code)
-            raise PlayerError("log_fetch_quota" if code == 540 else "log_not_found", "Mahjong Soul gave no record.")
+            if code == REFUSED:
+                self.rest()
+            self.close()  # the game shows an error over its box
+            if code == REFUSED:
+                raise PlayerError("log_fetch_resting", "Mahjong Soul gives no records for now.")
+            raise PlayerError("log_not_found", "Mahjong Soul gave no record.")
+        if self.refusals:
+            self.refusals, self.refused_until = 0, 0.0
+            self.refused_file.unlink(missing_ok = True)
         if not answer["data"] and answer.get("data_url"):
             with urllib.request.urlopen(urllib.request.Request(answer["data_url"], headers = {"User-Agent": majsoul.AGENT}), timeout = 20) as file:
                 answer["data"] = file.read()
         return answer
+
+    def rest(self) -> None:
+        """Too many records were asked for: ask for none for a while, longer each time it happens again."""
+        seconds = min(REFUSED_REST * 2 ** self.refusals, LONGEST_REST)
+        self.refusals, self.refused_until = self.refusals + 1, time.time() + seconds
+        self.refused_file.write_text(json.dumps(dict(in_a_row = self.refusals, until = self.refused_until)))
+        log.warning("No record is asked for in the next %d minutes", seconds // 60)
 
 
 def answer(window: Window, line: bytes) -> dict:

@@ -44,6 +44,7 @@ export const zhHant: ChromeStrings = {
   errorLogFetchFailed: '這份牌譜讀取失敗了~ 請改用 tenhou.net/6 格式牌譜~',
   errorLogFetchBusy: '現在讀取的連結太多了~ 請過幾秒再試，或改用 tenhou.net/6 格式牌譜~',
   errorLogFetchQuota: '雀魂牌譜的讀取次數暫時用完了~ 請改用天鳳連結或 tenhou.net/6 格式牌譜~',
+  errorLogFetchResting: '雀魂暫時不提供牌譜~ 請過一會兒再試~',
   errorLogUnreadable: '這個牌譜記錄似乎格式有誤 qwq，無法讀取',
   errorLogTooLong: '這個牌譜過長，無法分析。請選擇較短的牌譜。',
   errorLogUnsupported: '只能分析有赤寶牌的四人麻將。',

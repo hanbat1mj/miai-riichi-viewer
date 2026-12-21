@@ -184,7 +184,7 @@ def link_in(text: str) -> str:
 
 STATUS = {"human_check_failed": 403, "log_not_found": 404, "review_not_found": 404, "review_queue_full": 429, "review_limit": 429,
           "log_fetch_failed": 502, "log_fetch_busy": 503, "report_limit": 429,
-          "log_fetch_quota": 503, "link_limit": 429, "room_not_found": 404, "invalid_token": 403, "tables_full": 503, "service_unavailable": 503, "seat_limit": 429, "game_not_finished": 409,
+          "log_fetch_quota": 503, "log_fetch_resting": 503, "link_limit": 429, "room_not_found": 404, "invalid_token": 403, "tables_full": 503, "service_unavailable": 503, "seat_limit": 429, "game_not_finished": 409,
           "branch_unavailable": 400}
 
 

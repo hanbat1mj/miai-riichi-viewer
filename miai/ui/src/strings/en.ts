@@ -48,6 +48,7 @@ export const en = {
   errorLogFetchFailed: 'This game could not be read~ Try its tenhou.net/6 log instead~',
   errorLogFetchBusy: 'Too many links are being read right now~ Try again in a few seconds, or paste its tenhou.net/6 log~',
   errorLogFetchQuota: 'Majsoul replay reads have run out for now~ Try a Tenhou link or a tenhou.net/6 log instead~',
+  errorLogFetchResting: 'Majsoul is not handing out replays right now~ Please try again in a while~',
   errorLogUnreadable: 'This game log seems to be malformed qwq, so it could not be read',
   errorLogTooLong: 'This game log is too long to analyse. Choose a shorter log.',
   errorLogUnsupported: 'Only four-player games with red fives can be reviewed.',

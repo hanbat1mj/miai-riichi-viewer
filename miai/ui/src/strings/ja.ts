@@ -44,6 +44,7 @@ export const ja: ChromeStrings = {
   errorLogFetchFailed: 'この牌譜を読み込めませんでした~ tenhou.net/6 形式の牌譜をお使いください~',
   errorLogFetchBusy: 'いま読み込み中のリンクが多すぎます~ 数秒後にもう一度お試しいただくか、tenhou.net/6 形式の牌譜をお使いください~',
   errorLogFetchQuota: '雀魂の牌譜の読み込み回数が一時的に上限に達しました~ 天鳳のリンクか tenhou.net/6 形式の牌譜をお使いください~',
+  errorLogFetchResting: 'いまは雀魂から牌譜を受け取れません~ しばらくしてからもう一度お試しください~',
   errorLogUnreadable: 'この牌譜は記録の形式に誤りがあるようです qwq 読み込めませんでした',
   errorLogTooLong: 'この牌譜は長すぎるため解析できません。短い牌譜を選んでください。',
   errorLogUnsupported: '検討できるのは赤ドラありの四人麻雀だけです。',

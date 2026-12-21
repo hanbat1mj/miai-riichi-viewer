@@ -47,6 +47,7 @@ export const ko: ChromeStrings = {
   errorLogFetchFailed: '패보를 읽지 못했습니다~ tenhou.net/6 형식 패보로 시도해 주세요~',
   errorLogFetchBusy: '지금 읽는 링크가 너무 많습니다~ 잠시 후 다시 시도하거나 tenhou.net/6 형식 패보를 붙여 넣어 주세요~',
   errorLogFetchQuota: '작혼 패보 읽기 한도를 다 썼습니다~ 텐호 링크나 tenhou.net/6 형식 패보로 시도해 주세요~',
+  errorLogFetchResting: '지금은 작혼에서 패보를 받을 수 없습니다~ 잠시 뒤에 다시 시도해 주세요~',
   errorLogUnreadable: '패보 형식이 잘못된 것 같습니다 qwq 읽을 수 없습니다',
   errorLogTooLong: '패보가 너무 길어 분석할 수 없습니다. 더 짧은 패보를 선택해 주세요.',
   errorLogUnsupported: '아카도라가 있는 4인 마작만 복기할 수 있습니다.',

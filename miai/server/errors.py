@@ -66,6 +66,7 @@ AnalysisRefusal = Literal[
     "log_fetch_failed",
     "log_fetch_busy",
     "log_fetch_quota",
+    "log_fetch_resting",
     "link_limit",
     "log_unreadable",
     "log_too_long",
