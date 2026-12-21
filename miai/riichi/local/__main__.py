@@ -27,9 +27,8 @@ import os
 from pathlib import Path
 import sqlite3
 import time
-from typing import AsyncIterator, Iterator
+from typing import AsyncIterator, Callable, Iterator
 
-from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from miai.server.file_io import file_lock as lock_descriptor
@@ -52,7 +51,7 @@ from miai.riichi.miai_seats import MiaiSeats
 from miai.riichi.seat_identity import room_seat_ids_in
 from miai.riichi.table_commands import TableGateway, table_bots
 from miai.riichi.server.app import PLAYER_PATHS, create_app
-from miai.server.spa import mount_entry
+from miai.server.spa import mount_spa
 from miai.riichi.table_worker import table_resources
 from miai.riichi.worker.pools import ReviewModel, analysis_pool, assemble_review_model, preparation_pool
 from miai.riichi.worker.records import TenhouRecords, fetch_worker
@@ -144,11 +143,16 @@ async def workers(runtime: LocalRuntime, client: LocalClient, rooms: LocalRooms,
             stack.callback(monitor.cancel)
 
         await start(await stack.enter_async_context(preparation_pool(runtime, client, worker, make_handlers = partial(DesktopPrepare, engines = engines))))
-        def warm_review() -> None:
+
+        def warm_review(map_hands: Callable) -> None:
+            from riichi_runtime.game.tenhou6 import TenhouGame
             from miai.riichi.worker.warmup import samples
 
-            for players, hand in samples(first_hand = True):
+            def warm(sample: tuple[int, TenhouGame]) -> None:
+                players, hand = sample
                 analysis.reviewer(hand, 0, analysis.library.bots(players)[0])
+
+            map_hands(warm, samples(first_hand = True))
 
         for pool, warm_up in (('review', warm_review), ('edit', None)):
             await start(await stack.enter_async_context(analysis_pool(
@@ -238,17 +242,8 @@ def application(config: dict, sender: LocalSender, frontend: Path | None, *,
             yield server
             return
         install_model_routes(server.app, tables, engines)
-        version = tables.bots_by_players[4].version
-        players = " ".join(sorted(analysis.hashes))
-        html = (frontend / 'index.html').read_text(encoding = 'utf-8').replace(
-            '<head>', '<head><meta name="miai-viewer" content="local">'
-            f'<meta name="miai-model-version" content="{version}" data-players="{players}">', 1)
-
-        async def index() -> HTMLResponse:
-            return HTMLResponse(html)
-
         server.app.mount('/media/riichi', StaticFiles(directory = frontend / 'media' / 'riichi'))
-        mount_entry(server.app, frontend, [*PLAYER_PATHS, '/settings', '/library'], index)
+        mount_spa(server.app, frontend_dist = str(frontend), routes = [*PLAYER_PATHS, '/settings', '/library'])
         yield server
 
 

@@ -23,13 +23,14 @@ import React from 'react';
 import { CanvasFrame, ErrorBubble, GamePaneHeader, useErrorText, usePlayerErrorText, useStrings } from '@miai/ui';
 import type { PlayerErrorCode } from '@miai/ui';
 import { ATTACK_ROWS, DEFENCE_ROWS, EDITOR_PORTRAIT } from '../review/roomLayout';
-import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, OddsSwitch, useDecisionView } from '../review/DecisionView';
+import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, useDecisionView } from '../review/DecisionView';
 import { getReview } from '../api';
 import { useEditorCheck } from '../editor/editorCheck';
 import { Board } from '../board/Board';
 import type { BoardEdit } from '../board/Board';
 import { PositionContext } from '../Viewer';
 import { decodeLink, encodeLink } from '../editor/editLink';
+import { useSettle } from '../settle';
 import {
   openingTurn, seatWindOf, recordTarget, replacedSlot, inHand, viewOf, EMPTY, NEXT_AT, afterOwnCall, blankPosition, declaresNext, canDelete, clearHand, clearPlay, conflictOf,
   deleteAt, forcedCut, frameAfter, handSize, isEmptyAt, jumpTo as jumpToStep, left, meldStep, nextFocus, pickConflict, frameStops,
@@ -90,13 +91,12 @@ async function opening(t: RiichiStrings): Promise<Position> {
 export default function EditorPage(props: { navigate: (path: string) => void }): JSX.Element {
   const address = React.useRef(window.location.href);
   const [visit, setVisit] = React.useState(0);
-  const writing = React.useRef<{ latest: number; timer: number | null }>({ latest: 0, timer: null });
+  const settle = useSettle();
+  const latest = React.useRef(0); // the newest position asked for, so a slower encoding never overwrites it
   React.useEffect(() => {
     const cancelWrite = () => {
-      const w = writing.current;
-      w.latest++;
-      if (w.timer !== null) window.clearTimeout(w.timer);
-      w.timer = null;
+      latest.current++;
+      settle.cancel();
     };
     const openAddress = () => {
       if (window.location.href === address.current) return;
@@ -111,23 +111,19 @@ export default function EditorPage(props: { navigate: (path: string) => void }):
       window.removeEventListener('hashchange', openAddress);
       cancelWrite();
     };
-  }, []);
+  }, [settle]);
   const keepAddress = React.useCallback((p: Position) => {
-    const w = writing.current;
-    const mine = ++w.latest;
+    const mine = ++latest.current;
     const opened = window.location.href;
-    if (w.timer !== null) window.clearTimeout(w.timer);
-    w.timer = window.setTimeout(() => {
-      if (mine !== w.latest) return;
-      w.timer = null;
+    settle.after(() => {
       encodeLink(p).then(hash => {
-        if (mine === w.latest && window.location.href === opened) {
+        if (mine === latest.current && window.location.href === opened) {
           window.history.replaceState(null, '', `/e${hash}`);
           address.current = window.location.href;
         }
       }).catch(() => undefined);
-    }, 300);
-  }, []);
+    });
+  }, [settle]);
   return <OpenedPosition key={visit} navigate={props.navigate} onPosition={keepAddress} />;
 }
 
@@ -185,8 +181,8 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
   const submit = () => { setSelected(null); return result.submit(); };
   const remembered = React.useRef(new Map<number, ReturnType<typeof openingTurn>>());
   // The analysis on the table, as the review page shows a decision (`DecisionView`): its pointer, zoom, riichi looked
-  // into, panels and marks.
-  const ui = useDecisionView({ hover: null, declaring: props.declaring });
+  // into, panels and marks, the marks always on (a review hides them, to ask what to cut).
+  const ui = useDecisionView({ hover: null, odds: true, declaring: props.declaring });
   // The ways of one declaration being chosen on the seat lines.
   const [choosing, setChoosing] = React.useState<Choice | null>(null);
   // The next discard's cut, at a "?".
@@ -416,11 +412,10 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
   };
 
 
-  const [viewBefore, viewAfter] = t.viewOf.split('{name}').map(part => part.trim());
-  // A blank position's seats are named as the editor names them; a review's keep their players' names. While the
-  // analysis shows, the table has no slot to fill.
+  // Every seat is named by where it sits from the viewer, a review's too: a position carries no players' names. While
+  // the analysis shows, the table has no slot to fill.
   const policy = analysed !== null && policyOnly(analysed.review);
-  const shownNames = p.source === null ? seatsOf(rules.players).map(relName) : view.names;
+  const shownNames = seatsOf(rules.players).map(relName);
   return (
     <div className={`rr-room review editor${policy ? ' policy-only' : ''}`}>
       {analysed !== null ? (
@@ -433,15 +428,10 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
         <GamePaneHeader brand={t.brand} connected onHome={() => props.navigate('/')}
           links={[
             ...original,
-            { label: viewBefore || undefined, value: shownNames[viewer], after: viewAfter || undefined },
             ...(analysed !== null && analysed.review.edited?.belief ? [{ label: t.editHistory, value: t.editOwnDraws }] : []),
             ...(p.source ? [{ label: t.edited, value: <a href={`/r/${p.source}`} className="header-original"
               onClick={e => { e.preventDefault(); props.navigate(`/r/${p.source}`); }}>{t.original}</a> }] : []),
-          ]}
-          right={(
-            // The review's switch for the analysis on the table, in its place always, off while editing.
-            <OddsSwitch ui={ui} disabled={analysed === null} />
-          )} />
+          ]} />
         <div className="table-area" ref={tableArea} onClick={ev => {
           if (!analysing && !(ev.target as Element).closest('button')) frame(null);
         }}>

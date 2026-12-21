@@ -17,12 +17,13 @@
 """Private package installation and the assembled offline server with constructed model owners."""
 
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from dataclasses import replace
 import hashlib
 from itertools import count
 import json
 import socket
+from threading import Barrier
 import time
 from types import SimpleNamespace
 
@@ -33,7 +34,7 @@ from miai.riichi.tests.table_fakes import fixed_branch_deal
 from miai.requests.middleware import RequestLogMiddleware
 from miai.riichi.local.records import LocalSender
 from miai.riichi.local import __main__ as viewer, packages
-from miai.riichi.local.desktop import desktop_server
+from miai.riichi.local.desktop import bound_socket, desktop_server
 from miai.riichi.tables import TableService
 from riichi_runtime.seats.decision import SeatConflict, StaleRequest, UnknownSeat
 from riichi_runtime.seats.service import SeatService
@@ -90,6 +91,40 @@ def test_offline_model_set_is_installed_atomically_and_checked_on_reopen(tmp_pat
     (config['checkpoint'] / config['mikiri_models']['3']).write_bytes(b'corrupt')
     with pytest.raises(ValueError, match = 'Wrong digest'):
         packages.verify(config, expected)
+
+
+@pytest.mark.parametrize('fail', [False, True])
+def test_distinct_packages_load_together_and_close_once(tmp_path, monkeypatch, fail):
+    from miai.riichi.pool_descriptor import load_models
+    from riichi_runtime.game.mikiri_model import MikiriModel
+    from riichi_runtime.game.table_rules import TABLES
+
+    config = packages.settings(tmp_path, tmp_path / 'models', '2612')
+    keys = {filename: key for key, filename in config['mikiri_models'].items()}
+    together = Barrier(len(keys), timeout = 5)
+    closed = []
+
+    def load(path, *, library, with_outcome):
+        key = keys[path.name]
+        together.wait()
+        if fail and key == '3':
+            raise ValueError('broken model')
+        players = int(key[0])
+        return SimpleNamespace(players = players, identity = SimpleNamespace(encoding = TABLES[players].encoding),
+                               close = lambda: closed.append(key))
+
+    monkeypatch.setattr(MikiriModel, 'load', load)
+    with ExitStack() as handles:
+        if fail:
+            with pytest.raises(ValueError, match = 'broken model'):
+                load_models(config, handles, with_outcome = "available")
+        else:
+            models = load_models(config, handles, with_outcome = "available")
+            assert models[3, 'A'] is models[3, 'C']
+            assert models[4, 'A'] is models[4, 'C']
+            assert models[4, 'A'] is not models[4, 'H']
+        assert closed == []
+    assert closed == (['4H', '4'] if fail else ['4H', '4', '3'])
 
 
 class ProjectedEvents(EventCodec):
@@ -207,26 +242,47 @@ def local_page(viewer_server):
     return opened
 
 
-def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_server):
+def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_server, monkeypatch):
+    together = Barrier(2, timeout = 5)
+    warmed = []
+    assemble = viewer.assemble_review_model
+
+    def checked(models, handles):
+        analysis = assemble(models, handles)
+
+        def reviewer(hand, seat, bot):
+            together.wait()
+            result = analysis.reviewer(hand, seat, bot)
+            warmed.append(len(hand.names))
+            return result
+
+        return replace(analysis, reviewer = reviewer)
+
+    monkeypatch.setattr(viewer, 'assemble_review_model', checked)
+
     async def run():
         owner, child = socket.socketpair()
         with owner, child, viewer_server() as (game, _):
-            server = desktop_server(game, (child.fileno(), child.fileno()), 0)
-            async with asyncio.TaskGroup() as group:
-                group.create_task(server.serve())
-                reader, writer = await asyncio.open_connection(sock = owner)
-                try:
-                    port = int.from_bytes(await reader.readexactly(2), 'big')
-                    response, request = await asyncio.open_connection('127.0.0.1', port)
-                    request.write(b'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
-                    await request.drain()
-                    reply = await response.read()
-                    request.close()
-                    await request.wait_closed()
-                    assert reply.startswith(b'HTTP/1.1 200') and b'constructed page' in reply
-                finally:
-                    writer.close()
-                    await writer.wait_closed()
+            pipes = child.fileno(), child.fileno()
+            server = desktop_server(game, pipes, 0)
+            with bound_socket(pipes, 0) as listener:
+                async with asyncio.TaskGroup() as group:
+                    group.create_task(server.serve(sockets = [listener]))
+                    reader, writer = await asyncio.open_connection(sock = owner)
+                    try:
+                        port = int.from_bytes(await reader.readexactly(2), 'big')
+                        assert await reader.readexactly(1) == b'R'
+                        assert sorted(warmed) == [3, 4]
+                        response, request = await asyncio.open_connection('127.0.0.1', port)
+                        request.write(b'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
+                        await request.drain()
+                        reply = await response.read()
+                        request.close()
+                        await request.wait_closed()
+                        assert reply.startswith(b'HTTP/1.1 200') and b'constructed page' in reply
+                    finally:
+                        writer.close()
+                        await writer.wait_closed()
             assert server.should_exit
     asyncio.run(run())
 
@@ -324,12 +380,9 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
             assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name='tenhou_dispatches'").fetchall()
         fetch = page.app.state.backend.jobs.pool_descriptor('fetch')['state']['fetch']
         assert fetch['kept'] == {} and fetch['probe_slots'] == {} and fetch['majsoul'] is None
-        version = page.get('/api/bot').json()['version']
         assert page.get('/media/riichi/favicon.ico').content == b'local icon'
         for url in ('/', '/play', '/settings'):
-            entry = page.get(url).text
-            assert '<meta name="miai-viewer" content="local">' in entry
-            assert f'<meta name="miai-model-version" content="{version}" data-players="3 4">' in entry
+            assert 'constructed page' in page.get(url).text
         assert page.get('/api/human-check').json() == dict(
             site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
 

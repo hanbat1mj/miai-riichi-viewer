@@ -99,7 +99,7 @@ export default function Home(props: HomeProps): JSX.Element {
   // The last request's error, shown beside the button that sent it.
   const [error, setError] = React.useState<{ at: 'link' | 'review'; text: string } | null>(null);
   const human = useHumanCheck();
-  const [tab, setTab] = React.useState(props.tab);
+  const [tab, setTab] = React.useState(WEB ? 'review' : props.tab);  // the web edition has no tables
   // Whether the log field was left: past that, text that reads as nothing is called wrong even if unfinished.
   const [left, setLeft] = React.useState(false);
   // Set by a paste, for the change it makes: a pasted link is read at once, a typed one by its button.
@@ -113,7 +113,7 @@ export default function Home(props: HomeProps): JSX.Element {
     reviewing.current?.abort();
   }, []);
   React.useEffect(() => {
-    const follow = () => setTab(window.location.pathname === '/play' ? 'play' : 'review');
+    const follow = () => setTab(!WEB && window.location.pathname === '/play' ? 'play' : 'review');
     window.addEventListener('popstate', follow);
     return () => window.removeEventListener('popstate', follow);
   }, []);
@@ -197,6 +197,7 @@ export default function Home(props: HomeProps): JSX.Element {
   const playRows = rowsFor(catalog(players), 'play');
   const opponentRow = playRows.find(row => (row.mode ?? rowKey(row)) === opponents[players]) ?? playRows.find(row => row.mode === startStyles[players]);
   const style = opponentRow?.mode ?? startStyles[players];
+  const preparing = desktop !== undefined && list === null && !listFailed;
   const listError = desktop !== undefined && listFailed ? t.botReadError : serverOff ? web.serverOff : null;
   function pickReviewer(key: string): void {
     setSelections(old => {
@@ -370,12 +371,12 @@ export default function Home(props: HomeProps): JSX.Element {
 
       {WEB && <Original />}
 
-      <div className="choices home-tabs" role="group" aria-label={t.homeTabs}>
+      {!WEB && <div className="choices home-tabs" role="group" aria-label={t.homeTabs}>
         <button type="button" aria-pressed={tab === 'review'} onClick={() => onTab('review')}>{t.tabReview}</button>
         <button type="button" aria-pressed={tab === 'play'} onClick={() => onTab('play')}>{t.tabPlay}</button>
-      </div>
+      </div>}
 
-      <section className="card-panel" hidden={tab !== 'play'}>
+      {!WEB && <section className="card-panel" hidden={tab !== 'play'}>
         {hosted && <div className="home-doc-links">{guide}</div>}
         <label className="field">
           <span>{t.displayName}</span>
@@ -389,7 +390,7 @@ export default function Home(props: HomeProps): JSX.Element {
           </div>
         </div>
         <div className="field">
-          <ModelChoices label={t.opponents} rows={playRows} chosen={row => row === opponentRow} onPick={pickOpponent} disabled={starting} />
+          <ModelChoices preparing={preparing} label={t.opponents} rows={playRows} chosen={row => row === opponentRow} onPick={pickOpponent} disabled={starting} />
           <p className="home-block-hint">{players === 4 ? t.rulesLine : t.rulesLineThree}</p>
         </div>
         <div className="link-anchor">
@@ -401,7 +402,7 @@ export default function Home(props: HomeProps): JSX.Element {
           {playHuman.slot}
         </div>
         {hosted && <TenhouDispatch players={players} east={length === 'single' ? null : length === 'east'} style={style} />}
-      </section>
+      </section>}
 
       <section className="card-panel" hidden={tab !== 'review'}>
         {hosted && <div className="home-doc-links">{guide}</div>}
@@ -447,7 +448,7 @@ export default function Home(props: HomeProps): JSX.Element {
           </div>
         </div>
         <div className="field">
-          <ModelChoices label={t.models} rows={reviewers} chosen={reviewerChosen} onPick={row => pickReviewer(row.mode ?? rowKey(row))} disabled={busy !== null} />
+          <ModelChoices preparing={preparing} label={t.models} rows={reviewers} chosen={reviewerChosen} onPick={row => pickReviewer(row.mode ?? rowKey(row))} disabled={busy !== null} />
         </div>
         {(hosted || WEB) && <p className="home-block-hint">{t.reviewRulesLine}</p>}
         <ActionWithError error={error?.at === 'review' ? error.text : listError}>

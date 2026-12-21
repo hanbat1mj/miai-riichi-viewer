@@ -48,20 +48,21 @@ const viewerRoutes: RouteTable = {
     // and the draws after it follow the belief named last.
     {
       pattern: '/r/:review/:kind/:at/:belief',
-      path: /^\/r\/([0-9a-f]{20})\/(simulate|take-over)\/(\d+)\/(recorded-draws|recorded-wall)\/?$/,
+      path: WEB ? /^\/r\/([0-9a-f]{20})\/(simulate)\/(\d+)\/(recorded-draws|recorded-wall)\/?$/
+        : /^\/r\/([0-9a-f]{20})\/(simulate|take-over)\/(\d+)\/(recorded-draws|recorded-wall)\/?$/,
       lazy: false,
       page: ([review, kind, at, belief], path) => (
         <Branch key={path} review={review} kind={kind as BranchKind} at={Number(at)} belief={belief as Belief} navigate={navigate} />
       ),
     },
-    // A table per code, as a room per review.
-    {
+    // A table per code, as a room per review. The web edition has no tables.
+    ...(WEB ? [] : [{
       pattern: '/p/:code',
       path: /^\/p\/([A-Z0-9]{6})\/?$/,
       lazy: false,
-      page: ([code]) => <LiveRoom key={code} code={code} navigate={navigate} />,
+      page: ([code]: readonly string[]) => <LiveRoom key={code} code={code} navigate={navigate} />,
     },
-    { pattern: '/play', path: /^\/play\/?$/, lazy: false, page: () => <Home navigate={navigate} tab="play" /> },
+    { pattern: '/play', path: /^\/play\/?$/, lazy: false, page: () => <Home navigate={navigate} tab="play" /> }]),
   ],
   fallback: () => <Home navigate={navigate} tab="review" />,
 };

@@ -34,7 +34,7 @@ export const webStrings = {
     privacyTitle: 'Privacy',
     privacy: [
       'Your logs and reviews are kept only in this browser. Clearing its site data deletes them.',
-      'What is sent to the server is deleted about 10 minutes after the review is done. Table games are deleted within an hour of leaving the table.',
+      'What is sent to the server is deleted about 10 minutes after the review is done.',
       'Mahjong Soul links are opened with the Mahjong Soul account of whoever runs this site.',
       'Your IP address is not stored. A code that changes daily is used to count reviews.',
       'Cookies only remember your language and colours. Visits are counted by Cloudflare without cookies.',
@@ -68,7 +68,7 @@ export const webStrings = {
     privacyTitle: '개인정보',
     privacy: [
       '패보와 복기는 이 브라우저에만 보관합니다. 사이트 데이터를 지우면 함께 사라집니다.',
-      '서버로 보낸 패보는 복기가 끝나고 10분쯤 뒤 지웁니다. 대국 기록은 대국을 떠난 뒤 1시간 안에 지웁니다.',
+      '서버로 보낸 패보는 복기가 끝나고 10분쯤 뒤 지웁니다.',
       '작혼 링크는 운영자의 작혼 계정으로 엽니다.',
       'IP 주소는 저장하지 않습니다. 복기 횟수는 매일 바뀌는 암호로 셉니다.',
       '쿠키에는 언어와 화면 색만 저장합니다. 방문 수는 Cloudflare가 쿠키 없이 셉니다.',
@@ -102,7 +102,7 @@ export const webStrings = {
     privacyTitle: '隐私',
     privacy: [
       '牌谱和复盘只保存在此浏览器中。清除网站数据后会一并消失。',
-      '发送到服务器的牌谱在复盘完成约 10 分钟后删除。对局记录在离开牌桌后 1 小时内删除。',
+      '发送到服务器的牌谱在复盘完成约 10 分钟后删除。',
       '雀魂链接由本站运营者的雀魂账号打开。',
       '不保存 IP 地址。复盘次数用每天更换的代码统计。',
       'Cookie 只记录语言和配色。访问量由 Cloudflare 统计，不使用 Cookie。',
@@ -136,7 +136,7 @@ export const webStrings = {
     privacyTitle: '隱私',
     privacy: [
       '牌譜和檢討只儲存在此瀏覽器中。清除網站資料後會一併消失。',
-      '傳送到伺服器的牌譜在檢討完成約 10 分鐘後刪除。對局紀錄在離開牌桌後 1 小時內刪除。',
+      '傳送到伺服器的牌譜在檢討完成約 10 分鐘後刪除。',
       '雀魂連結由本站營運者的雀魂帳號開啟。',
       '不儲存 IP 位址。檢討次數以每天更換的代碼統計。',
       'Cookie 只記錄語言和配色。造訪量由 Cloudflare 統計，不使用 Cookie。',
@@ -170,7 +170,7 @@ export const webStrings = {
     privacyTitle: 'プライバシー',
     privacy: [
       '牌譜と検討はこのブラウザだけに保存します。サイトデータを消すと一緒に消えます。',
-      'サーバーに送った牌譜は、検討が終わって約10分後に削除します。対局の記録は、卓を離れてから1時間以内に削除します。',
+      'サーバーに送った牌譜は、検討が終わって約10分後に削除します。',
       '雀魂のリンクは運営者の雀魂アカウントで開きます。',
       'IPアドレスは保存しません。検討回数は毎日変わる符号で数えます。',
       'Cookie には言語と配色だけを保存します。訪問数は Cloudflare が Cookie なしで数えます。',

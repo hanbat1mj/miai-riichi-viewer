@@ -31,6 +31,9 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     label: 'Miai ' + 'ABC'[index], mode, roles: ['play', 'review'], slot: { protocol: 'integrated' },
   }));
   writeFileSync(join(data, 'comparisons.json'), JSON.stringify({ 3: catalog('avoid_third'), 4: catalog('avoid_fourth') }));
+  const models = join(data, 'bundle', 'models');
+  mkdirSync(models, { recursive: true });
+  writeFileSync(join(models, 'release.txt'), '2612');
   const app = await _electron.launch({
     executablePath: process.env.ELECTRON,
     args: ['miai/riichi/local/tests/settings_main.mjs', `--data=${data}`],
@@ -41,8 +44,8 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     const page = await app.firstWindow();
     await page.waitForFunction(() => document.title === 'settings');
     assert.deepEqual(await page.evaluate(() => Object.keys(window.miaiDesktop).sort()), [
-      'autoUpdate', 'cancelProbe', 'caption', 'checkUpdates', 'clearCache', 'downloadUpdate', 'gameLog', 'languages', 'library',
-      'models', 'onUpdates', 'openData', 'probe', 'saveComparisons', 'settings', 'tenhouSounds', 'updates',
+      'autoUpdate', 'cancelProbe', 'caption', 'checkUpdates', 'clearCache', 'downloadUpdate', 'gameLog', 'importGames',
+      'languages', 'library', 'models', 'onUpdates', 'openData', 'probe', 'saveComparisons', 'settings', 'tenhouSounds', 'updates',
     ]);
     assert.deepEqual(await page.evaluate(() => window.miaiDesktop.languages),
       await app.evaluate(({ app }) => app.getPreferredSystemLanguages()));
@@ -58,7 +61,7 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     }
     assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
     const empty = await page.evaluate(() => window.miaiDesktop.settings());
-    assert.deepEqual(Object.keys(empty).sort(), ['comparisonRevision', 'comparisons', 'usage', 'version']);
+    assert.deepEqual(Object.keys(empty).sort(), ['comparisonRevision', 'comparisons', 'modelVersion', 'usage', 'version']);
     const remote = { protocol: 'miai', host: '127.0.0.2', port: 12345, model: 'test' };
     const config = join(data, 'comparisons.json');
     assert.equal(empty.comparisonRevision, createHash('sha256').update(readFileSync(config)).digest('hex'));
@@ -79,9 +82,8 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     });
     assert.notEqual(saved.comparisonRevision, empty.comparisonRevision);
     assert.equal(saved.comparisonRevision, createHash('sha256').update(readFileSync(join(data, 'comparisons.json'))).digest('hex'));
-    assert.deepEqual([empty.usage.models, empty.usage.library, empty.usage.logs], [0, 0, 0]);
-    const models = join(data, 'bundle', 'models');
-    mkdirSync(models, { recursive: true });
+    assert.deepEqual([empty.usage.models, empty.usage.library, empty.usage.logs], [4, 0, 0]);
+    assert.equal(empty.modelVersion, '2612');
     writeFileSync(join(models, 'sha256.json'), '{"4": "00"}');
     writeFileSync(join(models, 'four'), Buffer.alloc(1000));
     mkdirSync(join(data, 'library', 'reviews'), { recursive: true });
@@ -89,7 +91,7 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     mkdirSync(join(data, 'logs', 'faults'), { recursive: true });
     writeFileSync(join(data, 'logs', 'faults', 'one'), Buffer.alloc(20));
     const settings = await page.evaluate(() => window.miaiDesktop.settings());
-    assert.deepEqual([settings.usage.models, settings.usage.library, settings.usage.logs], [1011, 300, 20]);
+    assert.deepEqual([settings.usage.models, settings.usage.library, settings.usage.logs], [1015, 300, 20]);
     assert.ok(settings.usage.profile > 0);
     // The HTTP cache sits inside profile/ and counts on its own line only.
     mkdirSync(join(data, 'profile', 'Cache', 'Cache_Data'), { recursive: true });
@@ -114,6 +116,28 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     assert.ok(listed[0].savedAt > 0);
     assert.deepEqual(await page.evaluate(id => window.miaiDesktop.gameLog(id), unreadable), broken);
     await assert.rejects(page.evaluate(() => window.miaiDesktop.gameLog('../../bots')), /Unknown game/);
+    const source = join(data, '牌譜 1.json');
+    const bad = join(data, 'bad.json');
+    writeFileSync(source, JSON.stringify(sanma));
+    writeFileSync(bad, JSON.stringify(broken));
+    const choose = filePaths => app.evaluate(({ dialog }, filePaths) => {
+      dialog.showOpenDialog = async (parent, options) => {
+        if (!parent || !options.properties.includes('multiSelections') || options.filters[0].extensions[0] !== 'json') {
+          throw new Error('Expected a multi-select JSON dialog on the requesting window');
+        }
+        return { canceled: filePaths.length === 0, filePaths };
+      };
+    }, filePaths);
+    await choose([]);
+    assert.equal(await page.evaluate(() => window.miaiDesktop.importGames()), null);
+    await choose([bad, source]);
+    assert.deepEqual(await page.evaluate(() => window.miaiDesktop.importGames()),
+      { added: 1, duplicates: 0, failed: ['bad.json'] });
+    const imported = (await page.evaluate(() => window.miaiDesktop.library())).find(game => game.id !== kept);
+    assert.deepEqual(await page.evaluate(id => window.miaiDesktop.gameLog(id), imported.id), sanma);
+    await choose([source]);
+    assert.deepEqual(await page.evaluate(() => window.miaiDesktop.importGames()),
+      { added: 0, duplicates: 1, failed: [] });
     assert.equal(settings.version, await app.evaluate(({ app }) => app.getVersion()));
     assert.equal(await page.evaluate(() => window.miaiDesktop.clearCache()), 0);
 
@@ -123,7 +147,7 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     });
     const partial = await page.evaluate(() => window.miaiDesktop.settings());
     assert.equal(partial.usage.cache, 'unavailable');
-    assert.equal(partial.usage.models, 1011);
+    assert.equal(partial.usage.models, 1015);
     assert.equal(partial.version, settings.version);
     assert.deepEqual(partial.comparisons, settings.comparisons);
   } finally {

@@ -63,19 +63,18 @@ export const en = {
 
   player: 'Player',
   scoring: 'Scoring',
-  mode: 'Strategy',
-  modeHuman: '(Experimental) Avoid fourth',
+  modeHuman: '(Experimental) Avoid last',
   modeFirst: 'Chase first',
   // A soft hyphen (\u00AD) marks where a word breaks when it does not fit its button, as in the editor's narrow ones.
   modeBalanced: 'Bal\u00ADanced',
-  modeAvoidFourth: 'Avoid fourth',
-  modeAvoidThird: 'Avoid third',
+  modeAvoidFourth: 'Avoid last',
+  modeAvoidThird: 'Avoid last',
   reviewStart: 'Start review',
   sending: 'Send\u00ADing…',
   displayName: 'Display name',
   gameLength: 'Length',
   hanchan: 'Han\u00ADchan',
-  eastOnly: 'East only',
+  eastOnly: 'Tonpuu',
   singleHand: 'One hand',
   opponents: 'Opponents',
   rulesLine: 'Rules: three red fives, open tanyao, no kuikae, double ron, busting.',
@@ -127,6 +126,7 @@ export const en = {
   botUnavailable: 'No compatible model for this table size.',
   botReadError: 'Could not read the model list. Check comparisons.json in the data folder.',
   botSaveError: 'Could not save the model. Check the data folder and try again.',
+  preparingModels: 'Preparing models…',
   engineUnsupported: 'Not supported',
   sounds: 'Sounds',
   soundVolume: 'Volume',
@@ -193,8 +193,6 @@ export const en = {
   dispatchFailed: 'Miai could not reach the room. Send again.',
 
   // Room
-  // The seat a review is from, the player's name at {name}.
-  viewOf: 'Viewing {name}',
   scoreboard: 'Hands',
   openHands: 'Open hands',
   navScoreboard: 'Hands',
@@ -299,6 +297,7 @@ export const en = {
   colPick: 'Pick',
   colPlayed: 'Played',
   navOdds: 'Marks',
+  navNames: 'Names',
   loading: 'Loading the review…',
   queued: (ahead: number) => ahead > 0 ? `Waiting to be reviewed · ${ahead} ahead` : 'Waiting to be reviewed',
   running: 'Reviewing the game…',
@@ -389,7 +388,7 @@ export const en = {
   previousSeat: 'Left',
   oppositeSeat: 'Across',
   nextSeat: 'Right',
-  selfSeat: 'You',
+  selfSeat: 'Self',
   botSeat: chrome.botSeat,
   // The live table's switches: what the table does for the player by itself.
   autoKita: 'Auto-kita',

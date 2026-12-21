@@ -16,7 +16,7 @@
 // Reserved.
 // What the settings page reads from the app and the actions it asks for, answered over IPC in the main process.
 // The page reaches these only through the calls in preload.cjs.
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -93,15 +93,39 @@ async function readSettings(data, models, cache) {
     console.error('Cannot measure ' + part, result.reason);
     return [part, 'unavailable'];
   }));
-  return { ...readModels(data), version: app.getVersion(), usage };
+  const modelVersion = await readFile(join(models, 'release.txt'), 'utf8');
+  return { ...readModels(data), version: app.getVersion(), modelVersion, usage };
 }
 
 /** Answers the settings page for the data root `data`. */
-export function serveSettings(data, models, python, program) {
-  // The renderer selects only files already published by GameLogs, never a path.
+export function serveSettings(data, models, python, program, ready) {
+  // Startup creates the library and atomically publishes the current catalog.
+  // Bind IPC immediately so early calls settle on the same readiness signal.
+  function afterStartup(handler) {
+    return async (...args) => {
+      await ready;
+      return handler(...args);
+    };
+  }
+  // Only the native dialog and the library directory supply paths. The page can ask for a game by id.
+  async function library(args, paths) {
+    const result = promisify(execFile)(python, ['-m', 'miai.riichi.local.library', ...args], {
+      cwd: checkout, windowsHide: true, maxBuffer: Infinity,
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
+    });
+    result.child.stdin.end(JSON.stringify(paths));
+    return JSON.parse((await result).stdout);
+  }
   const games = join(data, 'library', 'games');
+  ipcMain.handle('library:import', afterStartup(async ({ sender }) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(sender), {
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    return canceled ? null : library(['--import-to', games], filePaths);
+  }));
   const files = new Map();
-  ipcMain.handle('library:list', async () => {
+  ipcMain.handle('library:list', afterStartup(async () => {
     const present = [];
     const arrived = [];
     for (const file of await readdir(games, { withFileTypes: true })) {
@@ -112,19 +136,14 @@ export function serveSettings(data, models, python, program) {
     }
     if (arrived.length) {
       // Logs never change: each is read once, by the reader the review uses, for what the list shows of it.
-      const result = promisify(execFile)(python, ['-m', 'miai.riichi.local.library'], {
-        cwd: checkout, windowsHide: true, maxBuffer: Infinity,
-        env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
-      });
-      result.child.stdin.end(JSON.stringify(arrived.map(game => game.path)));
-      const read = JSON.parse((await result).stdout);
+      const read = await library([], arrived.map(game => game.path));
       for (const [at, { id, path }] of arrived.entries()) {
         files.set(id, { path, entry: read[at] && { id, savedAt: (await lstat(path)).mtimeMs, ...read[at] } });
       }
     }
     // Newest first; a log the review cannot read is left out.
     return present.map(id => files.get(id).entry).filter(Boolean).sort((a, b) => b.savedAt - a.savedAt);
-  });
+  }));
   ipcMain.handle('library:log', async (_, id) => {
     const file = files.get(id);
     if (!file) throw new Error('Unknown game');
@@ -160,14 +179,14 @@ export function serveSettings(data, models, python, program) {
   });
   const cache = session.defaultSession;
   ipcMain.handle('settings:tenhou-sounds', (_, source) => tenhouSounds(source));
-  ipcMain.handle('settings:models', () => readModels(data));
-  ipcMain.handle('settings:read', () => readSettings(data, models, cache));
-  ipcMain.handle('settings:save-comparisons', (_, players, items) => {
+  ipcMain.handle('settings:models', afterStartup(() => readModels(data)));
+  ipcMain.handle('settings:read', afterStartup(() => readSettings(data, models, cache)));
+  ipcMain.handle('settings:save-comparisons', afterStartup((_, players, items) => {
     const { comparisons } = readModels(data);
     comparisons[players] = items.map(({ label, roles, slot: source, mode }) =>
       ({ label, roles, slot: slot(source), mode }));
     writeSettings(join(data, 'comparisons.json'), comparisons);
-  });
+  }));
   ipcMain.handle('settings:open-data', () => shell.openPath(data));
   ipcMain.handle('settings:clear-cache', async () => {
     await cache.clearCache();

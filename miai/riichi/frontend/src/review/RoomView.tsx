@@ -30,10 +30,12 @@ import { TurnsWindow } from './TurnsWindow';
 import { gameChange } from '../board/replay';
 import type { HandSummary } from '../board/replay';
 import { Fit } from '../Fit';
+import { WEB } from '../web/edition';
 import { closeness, luckOf, modeName, policyOnly, signedPt } from './review';
 import type { Belief } from './review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
-import { tableNames } from '../board/live';
+import { placeNames, tableNames } from '../board/live';
+import { NamesSwitch, useNamesShown } from '../seatNames';
 import { NewTabMark } from '../newTab';
 import { HoldButton } from './HoldButton';
 import { ModelSwitch } from './ModelSwitch';
@@ -57,7 +59,7 @@ export interface RoomViewProps {
   initialOdds?: boolean;
   /** The debug page's: the step's riichi already looked into. */
   initialDeclaring?: boolean;
-  /** Told each step the room stands on, the one it opens on included. */
+  /** Told each step the room moves to; the one it opens on is the address's own. */
   onStep?: (step: number) => void;
   onHome: () => void;
   /** Playing on from the frame on the table; without it (the debug page) the buttons stay off. */
@@ -179,8 +181,10 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const read = React.useMemo(() => readReview(shown.review), [shown.review]);
   const { view, byStep } = read;
   const { steps, hands, stepAt } = view;
+  const [namesShown, changeNames] = useNamesShown();
   const review = React.useMemo(() => ({ ...shown.review,
-    names: tableNames(steps[0], seating.names, seating.seat, seating.miai_seats, t) }), [shown.review, steps, seating, t]);
+    names: namesShown ? tableNames(steps[0], seating.names, seating.seat, seating.miai_seats, t)
+      : placeNames(steps[0], seating.names.length, seating.seat, t) }), [shown.review, steps, seating, namesShown, t]);
   const viewer = review.seat;
   // Walk in replay order so a dealer's opening decision can only be a stop once.
   const { handStarts, turnStops, differStops } = React.useMemo(() => {
@@ -204,8 +208,6 @@ export function RoomView(props: RoomViewProps): JSX.Element {
     : (review.branch ? stepAt[review.branch.at - 1] : undefined)
       ?? (review.edited ? stepAt[review.edited.focus] : undefined)
       ?? (steps[steps.length - 1]?.kind === 'summary' ? steps.length - 1 : undefined) ?? hands[0]?.start ?? 0));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Tells each new step; onStep (Room's keepStep) only writes the address and is rebuilt every render.
-  React.useEffect(() => { props.onStep?.(idx); }, [idx]);
   const [open, setOpen] = React.useState(props.initialOpen ?? false);
   const [showHands, setShowHands] = React.useState(props.initialHands ?? false);
   const [showTurns, setShowTurns] = React.useState(false);
@@ -229,7 +231,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   }, [showHands]);
   // One value a step: the panels' rows, and the zoom they name, hold while it does.
   const at = React.useMemo(() => decisionAt(read, idx), [read, idx]);
-  const go = (i: number | undefined) => { if (i !== undefined) { setIdx(i); ui.leave(); } };
+  const go = (i: number | undefined) => { if (i !== undefined) { setIdx(i); ui.leave(); props.onStep?.(i); } };
   // Every way to step runs round: past the review summary it starts again from the top, and before the
   // first stop it wraps to the summary. A list with no other place to go leaves its button off.
   const wrap = (target: number | undefined) => (target === idx ? undefined : target);
@@ -336,7 +338,6 @@ export function RoomView(props: RoomViewProps): JSX.Element {
     </>
   );
 
-  const [viewBefore, viewAfter] = t.viewOf.split('{name}').map(part => part.trim());
   const counts = roomRows(props.layout);
   const policy = policyOnly(review);
   const total = review.summary;
@@ -356,10 +357,10 @@ export function RoomView(props: RoomViewProps): JSX.Element {
           onHome={props.onHome}
           links={[
             ...original,
-            { label: viewBefore || undefined, value: <span title={review.names[viewer]}>{review.names[viewer]}</span>, after: viewAfter || undefined },
             // With the original's link on the bar, a simulation or an edited position leaves these to the review it came from.
-            ...(review.mode === 'custom' || tight ? [] : [{ label: t.mode, value: modeName(t, review.mode) }]),
-            ...(tight ? [] : [{ label: t.gameLength, value: review.east ? t.eastOnly : t.hanchan }]),
+            // The game's length first, where a game's own header has it, then the style it was read in.
+            ...(tight ? [] : [{ value: review.east ? t.eastOnly : t.hanchan }]),
+            ...(review.mode === 'custom' || tight ? [] : [{ value: modeName(t, review.mode) }]),
             ...(review.edited && props.branching?.original ? [{
               label: t.edited,
               value: <a href={`/r/${review.edited.review}`} className="header-original"
@@ -372,8 +373,8 @@ export function RoomView(props: RoomViewProps): JSX.Element {
             }] : []),
           ]}
           right={(
-            // The analysis panels' switch; switches added later stand to its left.
-            <OddsSwitch ui={ui} disabled={false} />
+            // The switches, the newest leftmost: the players' names, then the marks.
+            <><NamesSwitch shown={namesShown} onChange={changeNames} /><OddsSwitch ui={ui} disabled={false} /></>
           )}
         />
         <div className="table-area" ref={table}>
@@ -458,13 +459,13 @@ export function RoomView(props: RoomViewProps): JSX.Element {
           <PanelBoundary name="Miai card" shows={idx}><MiaiCard name={shown.name} at={at} ui={ui} /></PanelBoundary>
           <div className="side-foot">
             {/* One four-column grid: the views, the open hands and the shortcuts, then each way to step back and on, two to a pair. */}
-            <div className="nav">
+            <div className={WEB ? 'nav no-tables' : 'nav'}>
               {/* From the frame on the table: Miai plays the hand out, or the viewer takes the seat over (both held to open, as each
                   sets the server to work), or edits it. */}
               <BranchButton label={t.navSimulate} hint={t.simulateHint} disabled={!branchable}
                 onFire={belief => props.branching && branch(props.branching.simulate, belief)} />
-              <BranchButton label={t.navTakeOver} hint={t.takeOverHint} disabled={!branchable}
-                onFire={belief => props.branching && branch(props.branching.takeOver, belief)} />
+              {!WEB && <BranchButton label={t.navTakeOver} hint={t.takeOverHint} disabled={!branchable}
+                onFire={belief => props.branching && branch(props.branching.takeOver, belief)} />}
               <ModelSwitch at={at.attack?.at ?? null} editorOffers={null} models={props.models} onPreview={preview} />
               {/* Editing runs nothing on the server, so it opens on a click. */}
               <Tipped hint={t.editFromHint}>

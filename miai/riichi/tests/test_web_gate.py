@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 
-from miai.riichi.web.gate import Gate, MAX_BODY, SOCKETS_EACH, Pace, Visitors
+from miai.riichi.web.gate import Gate, MAX_BODY, Pace, Visitors
 
 ORIGIN = "https://miai.example"
 REVIEW = "0123456789abcdef0123"
@@ -106,31 +106,22 @@ def test_pace_forgets_after_its_window():
     assert pace.allows("a", "review", 2, 60)
 
 
-def test_sockets_are_counted_per_visitor():
-    async def run() -> list[int]:
-        done, closed = asyncio.Event(), []
+def test_there_are_no_tables():
+    app, seen = recording()
+    gate = Gate(app, origin = ORIGIN)
+    for path in ("/api/rooms", "/api/rooms/ABC123/leave", f"/api/reviews/{REVIEW}/take-over"):
+        assert ask(gate, "POST", path, POST)[0] == 404
+    assert ask(gate, "GET", "/api/rooms/ABC123")[0] == 404
+    closed = []
 
-        async def app(scope, receive, send):
-            await done.wait()
+    async def receive():
+        return dict(type = "websocket.connect")
 
-        async def receive():
-            return dict(type = "websocket.connect")
+    async def send(message):
+        closed.append(message["code"])
 
-        async def send(message):
-            closed.append(message["code"])
-
-        gate = Gate(app, origin = ORIGIN)
-        scope = dict(type = "websocket", path = "/ws/rooms/ABC123", headers = [(b"origin", ORIGIN.encode())])
-        open_ = [asyncio.create_task(gate(scope, receive, send)) for _ in range(SOCKETS_EACH)]
-        await asyncio.sleep(0)
-        await gate(scope, receive, send)
-        await gate(dict(scope, headers = []), receive, send)
-        done.set()
-        await asyncio.gather(*open_)
-        assert not gate.sockets
-        return closed
-
-    assert asyncio.run(run()) == [1008, 1008]
+    asyncio.run(gate(dict(type = "websocket", path = "/ws/rooms/ABC123", headers = [(b"origin", ORIGIN.encode())]), receive, send))
+    assert closed == [1008] and not seen
 
 
 def test_only_the_page_itself_announces_a_visitor():

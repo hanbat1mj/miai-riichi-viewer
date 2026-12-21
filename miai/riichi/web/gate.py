@@ -32,9 +32,9 @@ import secrets
 import time
 from typing import Callable
 
-ID, CODE = r"[0-9a-f]{20}", r"[A-Z0-9]{6}"
+ID = r"[0-9a-f]{20}"
 READS = tuple(re.compile(path) for path in (
-    r"/api/human-check", r"/api/commands", rf"/api/reviews/{ID}(?:/copy)?", rf"/api/review-logs/{ID}", rf"/api/rooms/{CODE}",
+    r"/api/human-check", r"/api/commands", rf"/api/reviews/{ID}(?:/copy)?", rf"/api/review-logs/{ID}",
     rf"/log/{ID}",
 ))
 # Work a visitor asks for, with how many an address may ask in an hour. The day's own allowances are the app's (limits.py).
@@ -42,17 +42,12 @@ WRITES = tuple((re.compile(path), kind, hourly) for path, kind, hourly in (
     (r"/api/logs", "link", 30),
     (r"/api/reviews", "review", 40),
     (rf"/api/reviews/{ID}/simulate", "review", 40),
-    (rf"/api/reviews/{ID}/take-over", "table", 20),
     (rf"/api/reviews/{ID}/copy", "copy", 240),
-    (r"/api/rooms", "table", 20),
-    (rf"/api/rooms/{CODE}/(?:leave|log|review)", "seat", 120),
     (r"/api/edits/review", "edit", 120),
     (r"/api/edits/check", "check", 1200),
 ))
-SOCKET = re.compile(rf"/ws/rooms/{CODE}")
 MAX_BODY = 1 << 20
 READS_A_MINUTE = 600
-SOCKETS_EACH, SOCKETS_ALL = 4, 60
 ADDRESSES_KEPT = 20000
 EXPOSED = b"x-miai-protocol, x-miai-retry, retry-after"
 ALLOWED = b"content-type, x-miai-protocol, x-miai-receipt, x-human-check"
@@ -106,13 +101,14 @@ class Gate:
         """``room``: whether the disk still holds what new work would keep. ``arrival``: told that somebody opened the page."""
         self.app, self.origin, self.room, self.arrival = app, origin.encode(), room, arrival
         self.visitors, self.pace = visitors or Visitors(), pace or Pace()
-        self.sockets: dict[str, int] = {}
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "http":
             await self.http(scope, receive, send)
         elif scope["type"] == "websocket":
-            await self.socket(scope, receive, send)
+            # Only tables have sockets, and this edition has no tables.
+            await receive()
+            await send(dict(type = "websocket.close", code = 1008))
         else:
             await self.app(scope, receive, send)
 
@@ -178,17 +174,3 @@ class Gate:
             await send(message)
 
         await self.app(dict(scope, headers = forwarded), receive, sending)
-
-    async def socket(self, scope, receive, send) -> None:
-        name, forwarded = self.visitor(scope)
-        if (SOCKET.fullmatch(scope["path"]) is None or dict(scope["headers"]).get(b"origin") != self.origin
-                or self.sockets.get(name, 0) >= SOCKETS_EACH or sum(self.sockets.values()) >= SOCKETS_ALL):
-            await receive()
-            return await send(dict(type = "websocket.close", code = 1008))
-        self.sockets[name] = self.sockets.get(name, 0) + 1
-        try:
-            await self.app(dict(scope, headers = forwarded), receive, send)
-        finally:
-            self.sockets[name] -= 1
-            if not self.sockets[name]:
-                del self.sockets[name]
