@@ -17,9 +17,10 @@
 import type { Catalog } from '../i18n.js';
 import { en, type ChromeStrings } from './en.js';
 import { ja } from './ja.js';
+import { ko } from './ko.js';
 import { zhHans } from './zh-Hans.js';
 import { zhHant } from './zh-Hant.js';
 
 export type { ChromeStrings };
 
-export const chromeStrings: Catalog<ChromeStrings> = { en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja };
+export const chromeStrings: Catalog<ChromeStrings> = { en, ko, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja };

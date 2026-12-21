@@ -1,0 +1,16 @@
+; The public server reads its own folder and Python's, writes its data, and answers one local port. Nothing of its owner's.
+; sandbox-exec -D HOMES=/Users -D ROOT=<this installation> -D PYTHON=<python's own folder>
+(version 1)
+(allow default)
+(deny file-read* (subpath (param "HOMES")) (subpath "/Volumes"))
+(allow file-read-metadata (subpath (param "HOMES")))
+(allow file-read* (subpath (param "ROOT")) (subpath (param "PYTHON")))
+(deny file-write*)
+(allow file-write* (subpath (string-append (param "ROOT") "/data")) (subpath (string-append (param "ROOT") "/log"))
+  (subpath "/private/var/folders") (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper"))
+(deny process-exec*)
+(allow process-exec* (subpath (param "ROOT")) (subpath (param "PYTHON")))
+(deny network*)
+(allow network-bind (local ip "localhost:8040"))
+(allow network-inbound (local ip "localhost:8040"))
+(allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder"))

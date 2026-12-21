@@ -43,11 +43,15 @@ import { ModelChoices } from './ModelChoices';
 import type { LibraryEntry } from '../library';
 import { strings } from '../i18n';
 import { reviewerLabels } from '../reviewerLabels';
-import { editorPath, readReviewLog } from '../recordLink';
+import { editorPath, readReviewLog, RIICHI_SITE } from '../recordLink';
+import { Fit } from '../Fit';
 import { playMemory } from '../board/playMemory';
-import { canReadLink, logPlayers, modeAcross, modesFor, pastedKind, pastedLog, pastedReview, stillTyped } from '../review/review';
+import { canReadLink, logPlayers, modeAcross, modesFor, pastedKind, pastedLog, pastedReview, pastedReviewAt, stillTyped } from '../review/review';
 import type { Players, ReviewMode, TenhouLog } from '../review/review';
 import { LATEST_CHANGELOG_DATE } from '../version';
+import { WEB } from '../web/edition';
+import { webStrings } from '../web/strings';
+import { Original, WebFooter, useServerOff } from '../web/Web';
 import PlayerSwitch from './PlayerSwitch';
 import TenhouDispatch from '../tenhou/TenhouDispatch';
 
@@ -129,7 +133,10 @@ export default function Home(props: HomeProps): JSX.Element {
   // Each tab keeps its own human check, under its own button; both stay mounted so neither widget is lost.
   const playHuman = useHumanCheck();
   const services = human.services ?? playHuman.services;
-  const hosted = document.querySelector('meta[name="miai-viewer"]') === null;
+  const web = useStrings(webStrings);
+  const serverOff = useServerOff(WEB);
+  // The author's own site: not a viewer's page, not the web edition's.
+  const hosted = !WEB && document.querySelector('meta[name="miai-viewer"]') === null;
   const { health } = useHealth(services?.health === true);
   const notice = noticeFor(health, tab);
 
@@ -171,7 +178,7 @@ export default function Home(props: HomeProps): JSX.Element {
     : kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null;
   const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text))
     ? (text.trim().startsWith('{') ? t.notALog : t.notALink)
-    : !hosted && kind === 'majsoul' ? t.majsoulLogOnly : null;
+    : !hosted && kind === 'majsoul' ? (WEB ? web.majsoul : t.majsoulViaWeb) : null;
   const logSeats = log === null ? players : logPlayers(log);
   function catalog(count: Players): ModelRow[] {
     if (!desktop) return standardRows(count);
@@ -187,7 +194,7 @@ export default function Home(props: HomeProps): JSX.Element {
   const playRows = rowsFor(catalog(players), 'play');
   const opponentRow = playRows.find(row => (row.mode ?? rowKey(row)) === opponents[players]) ?? playRows.find(row => row.mode === startStyles[players]);
   const style = opponentRow?.mode ?? startStyles[players];
-  const listError = desktop !== undefined && listFailed ? t.botReadError : null;
+  const listError = desktop !== undefined && listFailed ? t.botReadError : serverOff ? web.serverOff : null;
   function pickReviewer(key: string): void {
     setSelections(old => {
       if (!desktop) return { ...old, [logSeats]: [key] };
@@ -222,6 +229,13 @@ export default function Home(props: HomeProps): JSX.Element {
     asked.current += 1;
     if (busy === 'link') setBusy(null);
     const next = pastedLog(value);
+    if (WEB && fromPaste) {
+      const own = pastedReviewAt(window.location.host, value);
+      if (own !== null) {
+        props.navigate(own);
+        return;
+      }
+    }
     if (next === null) setSeat(null);
     else {
       const count = logPlayers(next);
@@ -347,9 +361,11 @@ export default function Home(props: HomeProps): JSX.Element {
   return (
     <div className="page page-home">
       <div className="riichi-home-heading">
-        <HomeHeader title={<>{t.homeTitle}<span className="beta-badge">{hosted ? t.beta : t.localEdition}</span></>} />
+        <HomeHeader title={<>{t.homeTitle}<span className="beta-badge">{WEB ? web.unofficial : hosted ? t.beta : t.localEdition}</span></>} />
         <PlayerSwitch players={players} onPlayers={onPlayers} />
       </div>
+
+      {WEB && <Original />}
 
       <div className="choices home-tabs" role="group" aria-label={t.homeTabs}>
         <button type="button" aria-pressed={tab === 'review'} onClick={() => onTab('review')}>{t.tabReview}</button>
@@ -409,6 +425,10 @@ export default function Home(props: HomeProps): JSX.Element {
               {busy === 'link' ? t.readingLink : t.readLink}
             </button>
           </ActionWithError>
+          {!hosted && kind === 'majsoul' && (
+            <a className="secondary-button" href={RIICHI_SITE + '/'} target="_blank" rel="noopener noreferrer"
+              onClick={() => { void navigator.clipboard?.writeText(text.trim()).catch(() => undefined); }}><Fit>{WEB ? web.majsoulButton : t.majsoulOnWeb}</Fit></a>
+          )}
           <a className="secondary-button" href={editor} onClick={e => { e.preventDefault(); props.navigate(editor); }}>{t.editorLink}</a>
           {human.slot}
         </div>
@@ -426,7 +446,7 @@ export default function Home(props: HomeProps): JSX.Element {
         <div className="field">
           <ModelChoices label={t.models} rows={reviewers} chosen={reviewerChosen} onPick={row => pickReviewer(row.mode ?? rowKey(row))} disabled={busy !== null} />
         </div>
-        {hosted && <p className="home-block-hint">{t.reviewRulesLine}</p>}
+        {(hosted || WEB) && <p className="home-block-hint">{t.reviewRulesLine}</p>}
         <ActionWithError error={error?.at === 'review' ? error.text : listError}>
           <button type="button" className="primary-button" disabled={log === null || seat === null || busy !== null || selected.length === 0} onClick={onReview}>
             {busy === 'review' ? t.sending : t.reviewStart}
@@ -436,7 +456,7 @@ export default function Home(props: HomeProps): JSX.Element {
 
       {hosted ? (
         <HomeFooter navigate={props.navigate} updated={LATEST_CHANGELOG_DATE} partner={PARTNER} />
-      ) : !desktop && (
+      ) : WEB ? <WebFooter navigate={props.navigate} /> : !desktop && (
         <footer className="home-footer">
           <LanguagePicker />
           <ThemeCorner />

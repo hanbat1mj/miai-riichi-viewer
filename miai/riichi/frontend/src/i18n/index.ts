@@ -16,10 +16,11 @@
 // Reserved.
 import { en, type RiichiStrings } from './en.js';
 import { ja } from './ja.js';
+import { ko } from './ko.js';
 import { zhHans } from './zh-Hans.js';
 import { zhHant } from './zh-Hant.js';
 
 export type { RiichiStrings };
 
-/** Riichi Mahjong's strings in all four languages; read with `useStrings(strings)`. */
-export const strings = { en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja } as const;
+/** Riichi Mahjong's strings in every language; read with `useStrings(strings)`. */
+export const strings = { en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja, ko } as const;

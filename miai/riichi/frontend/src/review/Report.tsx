@@ -16,10 +16,55 @@
 // Reserved.
 import React from 'react';
 import { useStrings } from '@miai/ui';
+import { Fit } from '../Fit';
 import { strings } from '../i18n';
 import type { HandSummary } from '../board/replay';
-import { lossesOf, lossText, meanLossText } from './review';
+import { finalPlaceOf, lossesOf, lossText, luckOf, luckVerdict, meanLossText, REWARD_UNIT, signedPt } from './review';
 import type { Review } from './review';
+
+/** A bad move (Miai's chance under 1%) that also gives up at least this much against Miai's pick, in pt. */
+const BIG_BLUNDER_LOSS = 1.0;
+/** Stars fall by one for each this much mean loss per judged decision, in pt; half stars, 0.5 to 5. Calibrated on
+ *  four mid-rank Riichi City players in one hanchan (0.08 to 0.16 pt). */
+const LOSS_PER_STAR = 0.06;
+
+/** Bad moves that gave up at least BIG_BLUNDER_LOSS, among the judged decisions. */
+function bigBlundersOf(review: Review): number | null {
+  let count = 0;
+  for (const d of review.decisions) {
+    if (d.played === null || d.matched === null || !d.bad) continue;
+    const pick = d.options[0].reward, made = d.options[d.played].reward;
+    if (pick === null || made === null) return null;
+    if ((pick - made) / REWARD_UNIT >= BIG_BLUNDER_LOSS) count += 1;
+  }
+  return count;
+}
+
+/** The game's rating from its mean loss per judged decision: 0.5 to 5 stars in halves. */
+export function starsFor(meanLoss: number): number {
+  const stars = Math.round((5 - Math.abs(meanLoss) / LOSS_PER_STAR) * 2) / 2;
+  return Math.min(5, Math.max(0.5, stars));
+}
+
+/** A five-point star in a 24 unit square, its points rounded. */
+const STAR = 'M12 2.6l2.82 5.72c.15.3.43.5.76.55l6.31.92c.82.12 1.15 1.13.55 1.71l-4.56 4.45c-.24.23-.35.57-.29.9l1.08 6.28c.14.82-.72 1.44-1.45 1.06l-5.65-2.97a1 1 0 0 0-.93 0l-5.65 2.97c-.73.38-1.59-.24-1.45-1.06l1.08-6.28c.06-.33-.05-.67-.29-.9L2.24 11.5c-.6-.58-.27-1.59.55-1.71l6.31-.92c.33-.05.61-.25.76-.55z';
+
+/** Five stars, each empty, half or full: a full star drawn over the empty one, cut to its left half for a half. */
+function Stars(props: { stars: number; label: string }): JSX.Element {
+  return (
+    <span className="stars" role="img" aria-label={props.label}>
+      {[0, 1, 2, 3, 4].map(i => {
+        const fill = props.stars - i, width = fill >= 1 ? 24 : fill >= 0.5 ? 12 : 0;
+        return (
+          <svg key={i} viewBox="0 0 24 24" aria-hidden="true">
+            <path className="star-empty" d={STAR} />
+            {width > 0 && <svg width={width} height="24" viewBox={`0 0 ${width} 24`}><path className="star-full" d={STAR} /></svg>}
+          </svg>
+        );
+      })}
+    </span>
+  );
+}
 
 /* The review's last step, after NAGA's game report: the seat's agreement and bad-move rates, its own
  * record over the game, and what its moves gave up against Miai's on the game end's scale. The places are the game's own last step, before it. */
@@ -88,6 +133,10 @@ export function ReviewReport(props: { review: Review; hands: HandSummary[] }): J
   const total = review.summary;
   const record = recordOf(review);
   const losses = lossesOf(review);
+  const big = bigBlundersOf(review);
+  const stars = losses === null ? null : starsFor(losses.mean);
+  const split = luckOf(review);
+  const place = finalPlaceOf(review);
   const rows: [string, string, JSX.Element?][] = [
     [t.statHands, String(hands.length)],
     [t.statWins, String(record.wins)],
@@ -104,15 +153,28 @@ export function ReviewReport(props: { review: Review; hands: HandSummary[] }): J
   );
   return (
     // The game end's own place, the frame the places stood in a step before.
-    <div className="settle report" role="group" aria-label={t.reviewSummary}>
-      <div className="settle-head"><span className="settle-word">{t.reviewSummary}</span><b>{review.names[review.seat]}</b></div>
+    <div className={`settle report${split !== null ? ' with-luck' : ''}`} role="group" aria-label={t.reviewSummary}>
+      <div className="settle-head"><span className="settle-word">{t.reviewSummary}</span>
+        {place !== null && <span className={`report-place place-${place}`}>{t.place(place)}</span>}<b>{review.names[review.seat]}</b></div>
       <div className="report-rates">
-        <div><span className="lab">{t.colAgreement}</span><span className="big">{t.rate(total.agreement, total.decisions)}</span></div>
-        <div><span className="lab">{t.colBadRate}</span><span className={`big ${total.bad ? 'neg' : ''}`}>{t.rate(total.bad, total.decisions)}</span></div>
+        <div><Fit className="lab">{t.colAgreement}</Fit><span className="big">{t.rate(total.agreement, total.decisions)}</span></div>
+        <div><Fit className="lab">{t.colBadRate}</Fit><span className={`big ${total.bad ? 'neg' : ''}`}>{t.rate(total.bad, total.decisions)}</span></div>
+        {big !== null && <div><Fit className="lab">{t.colBigBlunderRate}</Fit><span className={`big ${big ? 'neg' : ''}`}>{t.rate(big, total.decisions)}</span></div>}
+        {stars !== null && <div className="rate-rating"><Fit className="lab">{t.colRating}</Fit><span className="rating"><Stars stars={stars} label={t.ratingStars(stars)} /><span className="big" aria-hidden="true">{stars.toFixed(1)}</span></span></div>}
       </div>
+      {split !== null && (
+        <div className="report-luck" title={t.luckHelp}>
+          <Fit className="luck-sum">
+            <span>{t.gameResult} <b className={split.result < 0 ? 'neg' : ''}>{signedPt(split.result)}pt</b></span>
+            <span>= {t.colSkill} <b className={split.skill < 0 ? 'neg' : ''}>{signedPt(split.skill)}</b></span>
+            <span>+ {t.colLuck} <b className={split.luck < 0 ? 'neg' : ''}>{signedPt(split.luck)}</b></span>
+          </Fit>
+          <Fit className="luck-verdict">{t.luckVerdicts[luckVerdict(split)]}</Fit>
+        </div>
+      )}
       <div className="report-stats">
         {rows.map(([label, value, help]) => (
-          <div className="stat" key={label}><span className="stat-name">{label}{help}</span><span className="num">{value}</span></div>
+          <div className="stat" key={label}><span className="stat-name"><Fit>{label}</Fit>{help}</span><span className="num">{value}</span></div>
         ))}
       </div>
     </div>

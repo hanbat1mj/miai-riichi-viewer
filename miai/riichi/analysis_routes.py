@@ -39,6 +39,7 @@ from miai.riichi.limits import Allowances, Service
 from miai.riichi.review_requests import LogOrigins, RequestAdmission, TENHOU, game_id, link_in, refused, review_id, simulation_id
 from miai.riichi.wire import (BranchRequest, CheckedEdit, EditCheck, EditRequest, HumanCheck, LinkRequest, ReadLink, ReviewProgress,
                               ReviewRequest, ReviewStatus)
+from miai.riichi import riichi_city
 from miai.riichi.tenhou import parse_link
 from miai.requests.record import read_zone
 from miai.server.broker.client import BrokerClient, BrokerUnavailable
@@ -254,6 +255,10 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
         state = request.app.state.gateway
         access, counters = state.admission, state.admission.links
         await access.checked(request.headers.get("x-human-check"), request)
+        city = riichi_city.parse_id(body.link)
+        if city is not None:
+            log = await asyncio.to_thread(riichi_city.fetch, city[0])
+            return JSONResponse({"log": log, "seat": city[1]})
         text = link_in(body.link)
         try:
             return await read_link(request, text)

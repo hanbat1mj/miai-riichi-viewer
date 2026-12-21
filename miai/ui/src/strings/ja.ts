@@ -39,7 +39,7 @@ export const ja: ChromeStrings = {
   errorSeatTaken: '招待席はすでに埋まっています。',
   errorRoundNotFinished: 'この配りはまだ終わっていません。',
   errorHandNotFound: 'この配りのリプレイは見つかりません。',
-  errorLinkUnrecognized: '天鳳か雀魂の牌譜リンクではありません。',
+  errorLinkUnrecognized: '天鳳・雀魂の牌譜リンク、または一番街の牌譜IDではありません。',
   errorLogNotFound: 'このリンクの牌譜は見つかりません。',
   errorLogFetchFailed: 'この牌譜を読み込めませんでした~ tenhou.net/6 形式の牌譜をお使いください~',
   errorLogFetchBusy: 'いま読み込み中のリンクが多すぎます~ 数秒後にもう一度お試しいただくか、tenhou.net/6 形式の牌譜をお使いください~',

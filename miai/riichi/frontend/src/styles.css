@@ -797,7 +797,7 @@ button.center-meta:hover .left { color: var(--text); }
 .sum tr.on td { background: var(--bg-page); color: var(--text); }
 .sum .up { color: var(--good); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 /* a hand row's round name: the row's keyboard button, drawn as the text it was */
-.row-open { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
+.row-open { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
 .row-open:focus-visible { outline: 2px solid var(--live); outline-offset: 1px; border-radius: 2px; }
 .sum .bad { color: var(--bad); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 .sum tfoot td { border-bottom: 0; color: var(--text); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
@@ -821,7 +821,11 @@ button.center-meta:hover .left { color: var(--text); }
 }
 .settle-head > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .settle.nagashi .settle-head, .settle.draw .settle-head { grid-template-columns: minmax(0, 1fr) 126px 120px; }
-.settle.report .settle-head { grid-template-columns: minmax(0, 1fr) 160px; }
+.settle.report .settle-head { grid-template-columns: minmax(0, 1fr) auto 160px; }
+.settle.report .settle-head:not(:has(.report-place)) { grid-template-columns: minmax(0, 1fr) 160px; }
+.report-place { align-self: center; padding: 2px 10px; border-radius: 999px; background: var(--bg-page); color: var(--text); font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); font-variant-numeric: tabular-nums; }
+.report-place.place-1 { background: #e0a526; color: #fff; }
+.report-place.place-4 { background: var(--bad-bg); color: var(--bad); }
 .settle.final .settle-head { grid-template-columns: minmax(0, 1fr); }
 .settle-word { font-family: var(--font-display); font-size: var(--type-title-size); font-weight: var(--type-title-weight); line-height: 32px; color: var(--done); }
 .settle-head b { font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); }
@@ -896,11 +900,33 @@ button.center-meta:hover .left { color: var(--text); }
 .popout.scoreboard .scoreboard-table td.neg { color: var(--bad); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 /* ---------- the review summary, after NAGA's game report ---------- */
 .settle.report { top: 128px; height: 304px; grid-template-rows: 32px 60px 160px; }
-.report-rates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.report-rates > div { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.settle.report.with-luck { top: 112px; height: 336px; grid-template-rows: 32px 60px 20px 160px; }
+.fit { display: block; min-width: 0; max-width: 100%; white-space: nowrap; }
+.fit-line { display: inline-block; white-space: nowrap; }
+.stat-name .fit { flex: 0 1 auto; }
+.report-luck { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content); align-items: center; gap: 8px; white-space: nowrap; color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); font-variant-numeric: tabular-nums; }
+.report-luck b { color: var(--text); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
+.report-luck b.neg { color: var(--bad); }
+.report-luck .luck-sum .fit-line > span + span { margin-left: 8px; }
+.report-luck .luck-verdict { padding: 0 8px; border-radius: 999px; background: var(--bg-page); color: var(--text); }
+/* Four boxes, the rating's wider for its stars. Every box has the same label line over the same value line, so labels
+   and figures line up across the row. */
+.report-rates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.45fr); gap: 8px; }
+.report-rates:not(:has(.rate-rating)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.report-rates > div { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
 .report-rates .lab { color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
-.report-rates .big { font-variant-numeric: tabular-nums; font-size: var(--glyph-figure-size); font-weight: var(--glyph-figure-weight); }
+.report-rates .big { display: block; height: 34px; line-height: 34px; font-variant-numeric: tabular-nums; font-size: var(--glyph-figure-size); font-weight: var(--glyph-figure-weight); }
 .report-rates .big.neg { color: var(--bad); }
+/* The stars sit on the figure's middle: the digits' own middle, not the line box's. */
+.report-rates .rating { display: flex; align-items: center; gap: 8px; height: 34px; white-space: nowrap; }
+.report-rates .rating .big { flex: none; }
+.stars { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+/* The digits' ink middle sits about 1px above the line box's middle in the figure font: the stars go with the digits. */
+.report-rates .stars { transform: translateY(-0.9px); }
+.stars > svg { display: block; width: 15px; height: 15px; overflow: visible; }
+.stars svg svg { overflow: hidden; }
+.star-empty { fill: var(--star-empty, #e2ddd2); }
+.star-full { fill: #e3a21a; }
 .report-stats { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
 .report-stats .stat { display: flex; justify-content: space-between; align-items: center; height: 32px; border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 .report-stats .stat .num { color: var(--text); font-variant-numeric: tabular-nums; font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
@@ -1224,3 +1250,20 @@ button.center-meta:hover .left { color: var(--text); }
 
 /* A block's own title on the home card (Play's Tenhou private room block): a sub-section's title, under its rule. */
 .home-block-title { margin: 0; font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); color: var(--text); }
+.report-stats .stat-name { min-width: 0; flex: 0 1 auto; }
+.report-stats .stat .num { flex: none; padding-left: 8px; }
+.report-rates .lab { max-width: 100%; }
+
+/* ---------- web edition ---------- */
+.page-home:has(.web-original) .riichi-home-heading { margin-bottom: 8px; }
+.web-original { margin: 0 0 20px; }
+.web-original a, .web-about a { color: var(--link); }
+.web-about { line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
+.web-about p, .web-about h2 { margin: 0; }
+.web-about h2 { margin-top: 12px; font-size: var(--type-heading-size); font-weight: var(--type-heading-weight); }
+.web-home { color: inherit; text-decoration: none; }
+/* A finger's width for the links and languages on touch screens. */
+@media (pointer: coarse) {
+  .web-footer a, .web-footer .language-picker-option { display: inline-flex; align-items: center; min-height: 44px; }
+  .web-home { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; }
+}

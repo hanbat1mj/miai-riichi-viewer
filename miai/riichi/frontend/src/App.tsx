@@ -14,6 +14,12 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+import { navigate } from '@miai/ui';
 import { createViewerApp } from './ViewerApp';
+import { WEB } from './web/edition';
+import { About } from './web/Web';
 
-export default createViewerApp([]);
+// The web edition's own page, before the shared ones.
+export default createViewerApp(WEB ? [
+  { pattern: '/about', path: /^\/about\/?$/, lazy: false, page: () => <About navigate={navigate} /> },
+] : []);

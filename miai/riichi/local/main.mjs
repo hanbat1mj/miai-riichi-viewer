@@ -93,6 +93,10 @@ async function launch() {
           if (url === about.project || url === about.author) {
             void systemShell.openExternal(url).catch(error => console.error('Could not open GitHub', error));
           }
+          // A Majsoul link is reviewed on the hosted site; its review link comes back here.
+          if (new URL(url).origin === 'https://riichi.miai.moe') {
+            void systemShell.openExternal(url).catch(error => console.error('Could not open riichi.miai.moe', error));
+          }
           return { action: 'deny' };
         });
       });

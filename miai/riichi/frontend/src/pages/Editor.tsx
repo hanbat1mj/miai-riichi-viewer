@@ -38,6 +38,7 @@ import {
 } from '../editor/editor';
 import { EditorControls, RoundTable } from '../editor/EditorPanels';
 import type { ConflictReason, Discard, Position, Step as PlayStep, Target } from '../editor/editor';
+import { useOriginalLink } from '../web/Web';
 import { strings } from '../i18n';
 import type { RiichiStrings } from '../i18n';
 import { reviewPosition } from '../editor/record';
@@ -132,6 +133,7 @@ export default function EditorPage(props: { navigate: (path: string) => void }):
 
 function OpenedPosition(props: { navigate: (path: string) => void; onPosition: (p: Position) => void }): JSX.Element {
   const t = useStrings(strings);
+  const original = useOriginalLink();
   const errorText = useErrorText();
   const [position, setPosition] = React.useState<Position | null>(null);
   const [failed, setFailed] = React.useState<string | null>(null);
@@ -150,7 +152,7 @@ function OpenedPosition(props: { navigate: (path: string) => void; onPosition: (
         <div className="rr-room review editor">
           <aside className="side-panel" />
           <div className="game-table">
-            <GamePaneHeader brand={t.brand} connected onHome={() => props.navigate('/')} links={[]} />
+            <GamePaneHeader brand={t.brand} connected onHome={() => props.navigate('/')} links={original} />
             <div className="table-area"><div className="room-message"><p role="status">{failed ?? t.loading}</p></div></div>
           </div>
           <aside className="side-panel" />
@@ -166,6 +168,7 @@ function OpenedPosition(props: { navigate: (path: string) => void; onPosition: (
 export function Editor(props: { initial: Position; navigate: (path: string) => void; analysed: Review | null; declaring: boolean;
   onPosition: (p: Position) => void }): JSX.Element {
   const t = useStrings(strings);
+  const original = useOriginalLink();
   const errorText = useErrorText();
   const playerErrorText = usePlayerErrorText();
   const state = useEditorState(props.initial);
@@ -429,6 +432,7 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
       <div className="game-table">
         <GamePaneHeader brand={t.brand} connected onHome={() => props.navigate('/')}
           links={[
+            ...original,
             { label: viewBefore || undefined, value: shownNames[viewer], after: viewAfter || undefined },
             ...(analysed !== null && analysed.review.edited?.belief ? [{ label: t.editHistory, value: t.editOwnDraws }] : []),
             ...(p.source ? [{ label: t.edited, value: <a href={`/r/${p.source}`} className="header-original"

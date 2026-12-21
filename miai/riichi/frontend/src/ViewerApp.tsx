@@ -25,6 +25,8 @@ import { TileShelf } from './board/Tile';
 import { strings } from './i18n';
 import { desktop } from './desktop';
 import { Viewer } from './Viewer';
+import { WEB } from './web/edition';
+import { webStrings } from './web/strings';
 
 // The editor, a room of its own.
 const Editor = lazyComponent(() => import('./pages/Editor'));
@@ -68,7 +70,9 @@ const viewerRoutes: RouteTable = {
 export function createViewerApp(pages: RouteTable['routes']) {
   const table = { routes: [...pages, ...viewerRoutes.routes], fallback: viewerRoutes.fallback };
   return function App(): JSX.Element {
-    useDocumentTitle(useStrings(strings).documentTitle);
+    const { documentTitle } = useStrings(strings);
+    const { title } = useStrings(webStrings);
+    useDocumentTitle(WEB ? title : documentTitle);
     const page = <><Router table={table} /><TileShelf /></>;
     return desktop ? <Viewer>{page}</Viewer> : page;
   };

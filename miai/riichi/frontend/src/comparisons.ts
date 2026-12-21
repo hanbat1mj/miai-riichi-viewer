@@ -20,7 +20,7 @@
  *  reads what was remembered, and nothing is asked for again or sent to an external program by opening one. */
 
 import React from 'react';
-import { createApi, readPublicJson } from '@miai/ui';
+import { API_ORIGIN, createApi, readPublicJson } from '@miai/ui';
 import type { RequestHeaders } from '@miai/ui';
 import type { BotMode, EditRequest, Paths, ReviewRequest } from './generated/contract';
 import { modesFor, STYLE_LETTERS, type Players, type ReviewMode, type TenhouLog } from './review/review';
@@ -203,7 +203,7 @@ async function submitComparison(id: string, { edit, headers }: ComparisonSource,
   const { mode, local } = offer;
   // A desktop review belongs to this installation. Never ask the public site for its record.
   const { signal } = new AbortController();
-  const url = new URL('/api/review-logs/' + id, window.location.origin);
+  const url = new URL('/api/review-logs/' + id, API_ORIGIN || window.location.origin);
   const { log, seat } = await readPublicJson<{ log: TenhouLog; seat: number }>(url, signal);
   return local === null ? askReview(log, seat, mode, headers, signal)
     : api('POST /api/local/reviews', { body: { ...local, request: { log, seat, mode } }, headers });

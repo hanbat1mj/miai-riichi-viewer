@@ -36,6 +36,7 @@ from miai.server.file_io import file_lock as lock_descriptor
 from miai.requests.middleware import facts
 from miai.requests.store import RequestStore
 from miai.riichi.local.analysis import DesktopBackend, DesktopHandlers, DesktopPrepare, Engines, install_model_routes
+from miai.riichi.limits import Allowances
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.game_logs import GameLogs, GameSources
@@ -179,7 +180,10 @@ async def workers(runtime: LocalRuntime, client: LocalClient, rooms: LocalRooms,
 
 
 @contextmanager
-def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[GameServer]:
+def application(config: dict, sender: LocalSender, frontend: Path | None, *,
+                allowances: dict[str, int] | None = None) -> Iterator[GameServer]:
+    """The desktop's own server. With no ``frontend`` it is the public web edition's (miai/riichi/web): the page is served
+    elsewhere, each visitor has a day's ``allowances``, and nobody chooses an engine or an external bot."""
     from riichi_runtime.seats.storage import MemoryStorage
 
     topology = Topology.load()
@@ -224,11 +228,15 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
                             open_handler = action_handler, batch_limit = 64)
         backend = DesktopBackend(jobs, review_stores(config), LocalPools(jobs, client), topology, faults, connect,
                                  facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = False,
-                                 allowances = None, engines = engines)
+                                 allowances = None if allowances is None else Allowances(jobs.database, **allowances),
+                                 engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)
         stack.callback(tables.store.close)
         server = create_app(request_log = sender, request_store = RequestStore(config['requests_dir']), backend = backend,
                             tables = tables, room_bus = rooms, frontend_dist = None)
+        if frontend is None:
+            yield server
+            return
         install_model_routes(server.app, tables, engines)
         version = tables.bots_by_players[4].version
         players = " ".join(sorted(analysis.hashes))

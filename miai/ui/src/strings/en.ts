@@ -43,7 +43,7 @@ export const en = {
   errorSeatTaken: 'Someone has already taken the invited seat.',
   errorRoundNotFinished: 'This deal is not finished yet.',
   errorHandNotFound: 'This hand is not available for replay.',
-  errorLinkUnrecognized: 'That is not a Tenhou or Majsoul game link.',
+  errorLinkUnrecognized: 'That is not a Tenhou, Majsoul or Riichi City game link.',
   errorLogNotFound: 'There is no game at that link.',
   errorLogFetchFailed: 'This game could not be read~ Try its tenhou.net/6 log instead~',
   errorLogFetchBusy: 'Too many links are being read right now~ Try again in a few seconds, or paste its tenhou.net/6 log~',

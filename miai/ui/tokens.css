@@ -540,6 +540,11 @@
   --font-cjk: 'Miai CJK TC', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC',
     'Noto Sans TC', 'Source Han Sans TC';
 }
+/* Korean has no Miai face: the system's Korean faces draw it. */
+:root:lang(ko) {
+  --font-cjk: 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Noto Sans CJK KR',
+    'Source Han Sans K';
+}
 :root:lang(ja) {
   --font-cjk: 'Miai CJK JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
     'Yu Gothic', Meiryo, 'Noto Sans CJK JP', 'Noto Sans JP', 'Source Han Sans JP';

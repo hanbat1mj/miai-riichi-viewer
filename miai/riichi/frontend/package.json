@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build --mode desktop"
+    "build": "tsc --noEmit && vite build --mode desktop",
+    "build:web": "tsc --noEmit && vite build --mode web"
   },
   "dependencies": {
     "@miai/ui": "*",

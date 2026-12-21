@@ -16,6 +16,7 @@
 // Reserved.
 import React from 'react';
 import {
+  API_ORIGIN,
   CanvasFrame,
   ErrorBubble,
   GamePaneHeader,
@@ -45,6 +46,7 @@ import type { MjaiEvent } from '../review/review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
 import { useTilesReady } from '../board/Tile';
 import { desktop } from '../desktop';
+import { useOriginalLink } from '../web/Web';
 
 // The moves' sounds at a table being played in the desktop app. The web build carries none of them.
 const TableSounds = import.meta.env.MODE === 'desktop' ? lazyComponent(() => import('../sounds/TableSounds')) : null;
@@ -167,6 +169,7 @@ interface LiveTableProps {
 /** The wood pane and the table on it, drawn from the viewer's view of the game. */
 export function LiveTable(props: LiveTableProps): JSX.Element {
   const t = useStrings(strings);
+  const original = useOriginalLink();
   const playerErrorText = usePlayerErrorText();
   const { view, actions } = props;
   // The decision a move went out for, by its key (the view's turn): its options stay off until the server answers with
@@ -354,7 +357,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
             // The game's rounds, kept for good at their own address, open in a new tab.
             { label: <><span>{t.openLog}</span><NewTabMark /></>, primary: false, disabled: kept === null, onClick: () => {
               setFailure(null);
-              if (kept !== null && 'id' in kept) window.open(`/log/${kept.id}`, '_blank', 'noopener');
+              if (kept !== null && 'id' in kept) window.open(`${API_ORIGIN}/log/${kept.id}`, '_blank', 'noopener');
               else if (kept !== null) {
                 setFailure(actions.errorText(kept.error));
                 setKept(null);
@@ -380,7 +383,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
     <div className="rr-room live">
       <div className="game-table">
         <GamePaneHeader brand={t.brand} connected={props.connected} onHome={props.onHome}
-          links={view ? [{ value: view.single ? t.singleHand : view.east ? t.eastOnly : t.hanchan }] : []} />
+          links={[...original, ...(view ? [{ value: view.single ? t.singleHand : view.east ? t.eastOnly : t.hanchan }] : [])]} />
         <div className="table-area" ref={board} onPointerDown={peek.onPointerDown}
           onDoubleClick={event => {
             if (arming && !(event.target as Element).closest('button, a, input, label')) setRiichiAt(null);

@@ -39,7 +39,7 @@ export const zhHans: ChromeStrings = {
   errorSeatTaken: '邀请座位已经有人了。',
   errorRoundNotFinished: '这一副还没有打完。',
   errorHandNotFound: '这副牌的回放已不可用。',
-  errorLinkUnrecognized: '这不是天凤或雀魂的牌谱链接。',
+  errorLinkUnrecognized: '这不是天凤或雀魂的牌谱链接，也不是一番街牌谱 ID。',
   errorLogNotFound: '找不到这个链接的牌谱。',
   errorLogFetchFailed: '这份牌谱读取失败了~ 请改用 tenhou.net/6 格式牌谱~',
   errorLogFetchBusy: '现在读取的链接太多了~ 请过几秒再试，或改用 tenhou.net/6 格式牌谱~',

@@ -39,7 +39,7 @@ export const zhHant: ChromeStrings = {
   errorSeatTaken: '邀請座位已經有人了。',
   errorRoundNotFinished: '這一副還沒有打完。',
   errorHandNotFound: '這副牌的回放已不可用。',
-  errorLinkUnrecognized: '這不是天鳳或雀魂的牌譜連結。',
+  errorLinkUnrecognized: '這不是天鳳或雀魂的牌譜連結，也不是一番街牌譜 ID。',
   errorLogNotFound: '找不到這個連結的牌譜。',
   errorLogFetchFailed: '這份牌譜讀取失敗了~ 請改用 tenhou.net/6 格式牌譜~',
   errorLogFetchBusy: '現在讀取的連結太多了~ 請過幾秒再試，或改用 tenhou.net/6 格式牌譜~',

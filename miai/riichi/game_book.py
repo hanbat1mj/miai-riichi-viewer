@@ -72,7 +72,7 @@ class GameBook:
 def available_mb() -> int:
     """The memory the machine can still give, as Linux's MemAvailable counts it, in MB."""
 
-    if os.name == "nt":
+    if os.name == "nt" or not Path("/proc/meminfo").exists():
         import psutil
         return psutil.virtual_memory().available // 2**20
     for line in Path("/proc/meminfo").read_text(encoding = "ascii").splitlines():

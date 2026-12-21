@@ -14,7 +14,7 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-/** The language model shared by every Miai app: the four languages, how the
+/** The language model shared by every Miai app: the five languages, how the
  * first visit picks one, where an explicit choice is remembered, and the
  * completeness check every app's string tables run in their tests.
  *
@@ -23,18 +23,19 @@
 
 import { choiceCookie, readCookie } from './cookie.js';
 
-export const LANGUAGES = ['en', 'zh-Hans', 'zh-Hant', 'ja'] as const;
+export const LANGUAGES = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'ja'] as const;
 export type Language = (typeof LANGUAGES)[number];
 
-/** Each language in its own words, so the picker reads the same in all four. */
+/** Each language in its own words, so the picker reads the same in all five. */
 export const LANGUAGE_NAMES: Readonly<Record<Language, string>> = {
   en: 'English',
+  ko: '한국어',
   'zh-Hans': '简体中文',
   'zh-Hant': '繁體中文',
   ja: '日本語',
 };
 
-/** One app's strings in all four languages. Each app writes `en` as a plain
+/** One app's strings in all five languages. Each app writes `en` as a plain
  * object and annotates the others with its type (`const ja: typeof en`), so a
  * missing key, a stray key or a mismatched function signature fails `tsc`. */
 export type Catalog<T> = Readonly<Record<Language, T>>;
@@ -51,6 +52,7 @@ export function detectLanguage(preferred: readonly string[]): Language {
     const parts = tag.toLowerCase().split(/[-_]/);
     if (parts[0] === 'en') return 'en';
     if (parts[0] === 'ja') return 'ja';
+    if (parts[0] === 'ko') return 'ko';
     if (parts[0] === 'zh') {
       if (parts.includes('hant') || parts.some(p => p === 'tw' || p === 'hk' || p === 'mo')) {
         return 'zh-Hant';

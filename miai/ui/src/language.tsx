@@ -36,11 +36,13 @@ interface LanguageState {
 const LanguageContext = React.createContext<LanguageState | null>(null);
 
 /** Each language's Chinese or Japanese face (cjk-*.css, Noto Sans CJK for its region), loaded once it is the
- * page's language; English pages take the Simplified one for the players' names. Loaded here rather than imported
+ * page's language; English pages take the Simplified one for the players' names. Korean has no face of its own:
+ * its pages draw in the system's Korean faces (tokens.css). Loaded here rather than imported
  * with tokens.css, so the rules never block the first paint: the page draws in the system face until the slices
  * arrive, on the same line box. */
 const CJK_FACES: Readonly<Record<Language, () => Promise<unknown>>> = {
   en: () => import('../cjk-sc.css'),
+  ko: () => Promise.resolve(),
   'zh-Hans': () => import('../cjk-sc.css'),
   'zh-Hant': () => import('../cjk-tc.css'),
   ja: () => import('../cjk-jp.css'),
@@ -89,7 +91,7 @@ export function useDocumentTitle(title: string): void {
   }, [title]);
 }
 
-/** The language picker: the four languages side by side, each in its own
+/** The language picker: the five languages side by side, each in its own
  * words so anyone can find theirs. The current one is bold; every name
  * reserves its bold width (chrome.css), so none moves when the choice changes. */
 export function LanguagePicker(): JSX.Element {

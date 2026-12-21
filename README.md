@@ -1,5 +1,7 @@
 # Miai Riichi Viewer
 
+> **Modified copy.** The original is [nanomena/miai-riichi-viewer](https://github.com/nanomena/miai-riichi-viewer), and its site is [Miai Mahjong](https://riichi.miai.moe/). What this copy changes is in [CHANGES.md](CHANGES.md).
+
 *Miai (ミアイ) refers to a pair of available moves of equal value.*
 
 ---

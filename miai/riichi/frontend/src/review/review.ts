@@ -16,6 +16,8 @@
 // Reserved.
 /** The server's review (format 4) and the requests around it. */
 
+import { rulesFor } from '../board/rules.js';
+import { finalOrder } from '../board/seats.js';
 import type { Players } from '../board/rules.js';
 import type { RiichiStrings } from '../i18n/index.js';
 import { stepInSearch } from './place.js';
@@ -194,9 +196,23 @@ const TENHOU_LOG_ID = /^\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,5}-[0-9a-f]{8}$/;
 const ADDRESS_STARTS = ['https://', 'http://', 'tenhou.net/', 'www.tenhou.net/', 'game.maj-soul.com/', 'game.maj-soul.net/',
   'game.mahjongsoul.com/', 'mahjongsoul.game.yo-star.com/', 'riichi.miai.moe/'];
 const LOG_ID_START = /^\d{1,10}(?:g(?:m(?:-[0-9a-f-]*)?)?)?$/;
+// A Riichi City (麻雀一番街) log id, read through CityLogs (miai/riichi/riichi_city.py); `@n` names the viewing seat.
+const RIICHI_CITY_ID = /^[0-9a-v]{20}(?:@[0-3])?$/;
+const RIICHI_CITY_START = /^[0-9a-v]{1,20}(?:@[0-3]?)?$/;
 
 // A review of this site's, alone or among other words, with or without https:// and its step (`?at=`).
 const OWN_REVIEW = /(?:https?:\/\/|(?<![\w./]))riichi\.miai\.moe\/r\/([0-9a-f]{20})\/?(\?[^\s#"'<>]*)?(?=$|[\s#"'<>])/;
+
+// The web edition's own reviews, at its own address.
+const WEB_REVIEW = /(?:https?:\/\/|(?<![\w./]))([\w.-]+(?::\d+)?)\/r\/([0-9a-f]{20})\/?(\?[^\s#"'<>]*)?(?=$|[\s#"'<>])/;
+
+/** The page of a review at `host` that pasted text names; null when it names none. */
+export function pastedReviewAt(host: string, text: string): string | null {
+  const found = WEB_REVIEW.exec(text.trim());
+  if (found === null || found[1] !== host) return null;
+  const step = stepInSearch(found[3] ?? '');
+  return `/r/${found[2]}${step === undefined ? '' : `?at=${step}`}`;
+}
 
 /** The page of this site's review that pasted text names, at the step its address names: null when it names none. */
 export function pastedReview(text: string): string | null {
@@ -215,7 +231,7 @@ export function pastedKind(text: string): PastedKind {
   if (pastedReview(trimmed) !== null) return 'review';
   const address = WEB_ADDRESS.exec(trimmed);
   if (address?.groups?.majsoul) return 'majsoul';
-  return address !== null || TENHOU_LOG_ID.test(trimmed) ? 'link' : 'neither';
+  return address !== null || TENHOU_LOG_ID.test(trimmed) || RIICHI_CITY_ID.test(trimmed) ? 'link' : 'neither';
 }
 
 export function canReadLink(kind: PastedKind, services: HumanCheck | null): boolean {
@@ -228,7 +244,7 @@ export function stillTyped(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed === '') return true;
   if (trimmed.startsWith('{')) return !trimmed.endsWith('}');
-  return ADDRESS_STARTS.some(start => start.startsWith(trimmed)) || LOG_ID_START.test(trimmed);
+  return ADDRESS_STARTS.some(start => start.startsWith(trimmed)) || LOG_ID_START.test(trimmed) || RIICHI_CITY_START.test(trimmed);
 }
 
 /** How much a move gives up against Miai's pick, the way Japanese books write a loss: a triangle in place of the minus sign. */
@@ -253,4 +269,72 @@ export function lossesOf(review: Review): { mean: number; bad: number } | null {
     if (d.bad) bad += loss;
   }
   return { mean: judged === 0 ? 0 : -all / judged / REWARD_UNIT, bad: -bad / REWARD_UNIT };
+}
+
+/** The game's result for the seat, split into what its own moves gave up against Miai's picks (`skill`) and the rest
+ *  (`luck`: deals, draws and the other seats), in pt on the game end's scale. Each judged decision's loss is skill;
+ *  the change in Miai's expectation between one of the seat's moves and its next decision is luck, as is the step from
+ *  the game's even start to the first decision and from the last move to the result. `hands` splits both by hand, in
+ *  the order the game's hands start. Null where the review has no finish bonuses or a decision has no expectation. */
+export interface LuckSplit {
+  result: number;
+  skill: number;
+  luck: number;
+  hands: { skill: number; luck: number }[];
+}
+
+export function luckOf(review: Review): LuckSplit | null {
+  const { place_points: placePoints, points_per_pt: perPt } = review;
+  const end = review.events.find(e => e.type === 'end_game')?.scores;
+  if (perPt === null || placePoints.length === 0 || !end || end.length !== placePoints.length) return null;
+  const rules = rulesFor(placePoints.length);
+  const order = finalOrder(end, review.events);
+  const even = placePoints.reduce((sum, p) => sum + p, 0) / placePoints.length;
+  const result = (placePoints[order.indexOf(review.seat)] - even + end[review.seat] - rules.points / rules.players) / perPt;
+
+  const handAt: number[] = [];
+  let hand = -1;
+  review.events.forEach(e => { if (e.type === 'start_kyoku') hand += 1; handAt.push(Math.max(hand, 0)); });
+  const hands = Array.from({ length: hand + 1 }, () => ({ skill: 0, luck: 0 }));
+  if (hands.length === 0) return null;
+  let skill = 0;
+  let before = 0;
+  for (const d of review.decisions) {
+    const pick = d.options[0].reward;
+    if (pick === null) return null;
+    const row = hands[handAt[d.at]];
+    row.luck += pick / REWARD_UNIT - before;
+    let made = pick;
+    if (d.played !== null && d.matched !== null) {
+      const reward = d.options[d.played].reward;
+      if (reward === null) return null;
+      made = reward;
+    }
+    row.skill += (made - pick) / REWARD_UNIT;
+    skill += (made - pick) / REWARD_UNIT;
+    before = made / REWARD_UNIT;
+  }
+  hands[hands.length - 1].luck += result - before;
+  return { result, skill, luck: result - skill, hands };
+}
+
+/** Which of the two the result mostly came from: luck, good or bad, past two thirds of both; skill under a third. */
+export function luckVerdict(split: LuckSplit): 'luckGood' | 'luckBad' | 'skill' | 'even' {
+  const luck = Math.abs(split.luck), skill = Math.abs(split.skill);
+  if (luck + skill < 1) return 'even';
+  const share = luck / (luck + skill);
+  if (share >= 2 / 3) return split.luck > 0 ? 'luckGood' : 'luckBad';
+  return share <= 1 / 3 ? 'skill' : 'even';
+}
+
+/** A pt figure to one decimal with its sign; a minus is the typographic one. */
+export function signedPt(value: number): string {
+  const v = Math.round(value * 10) / 10;
+  return v > 0 ? `+${v.toFixed(1)}` : v < 0 ? `−${(-v).toFixed(1)}` : '±0.0';
+}
+
+/** The reviewed seat's final place, 1 first; null for a game without its end. */
+export function finalPlaceOf(review: Review): number | null {
+  const end = review.events.find(e => e.type === 'end_game')?.scores;
+  return end ? finalOrder(end, review.events).indexOf(review.seat) + 1 : null;
 }

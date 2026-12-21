@@ -25,6 +25,14 @@ export const uiLabels = {
     connected: 'Connected to server',
     reconnecting: 'Disconnected — reconnecting…',
   },
+  'ko': {
+    language: '언어',
+    themeNight: '야간 모드로 전환',
+    themeDay: '주간 모드로 전환',
+    backToHome: '홈으로',
+    connected: '서버에 연결됨',
+    reconnecting: '연결 끊김 — 재연결 중…',
+  },
   'zh-Hans': {
     language: '语言',
     themeNight: '换成夜间配色',

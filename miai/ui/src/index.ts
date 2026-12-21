@@ -17,6 +17,7 @@
 export * from './design';
 export { HomeFooter, type HomeFooterProps } from './HomeFooter';
 export { useErrorText, usePlayerErrorText } from './errorText';
+export { uiLabels } from './labels';
 export { isUnread, unread } from './unread';
 export type { Unread } from './unread';
 export { PageRoot } from './PageRoot';
@@ -57,6 +58,7 @@ export { BOT_NAME } from './bot';
 export {
   createApi,
   readAsset,
+  API_ORIGIN,
   readPublicJson,
   createSessionStore,
   fetchHealth,

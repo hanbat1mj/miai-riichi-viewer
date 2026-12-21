@@ -42,7 +42,9 @@ export type { HealthPayload, MoveRefusal, Pong, SocketRefusal };
 /** What every game's server may send on any socket, besides the game's own messages. */
 export type SharedServerMessage = Pong | SocketRefusal;
 
-const API_BASE = '';
+/** Where the server is when it is not where the page came from (a static page's build names it); else ''. */
+export const API_ORIGIN: string = import.meta.env?.VITE_API_ORIGIN ?? '';
+const API_BASE = API_ORIGIN;
 
 /** The page's own contract: the digest its entry names (`<meta name="miai-protocol">`, written by the build from the
  * game's committed contract), the identity its server answers with. */
@@ -384,8 +386,9 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthPayload> 
 }
 
 export function openSocket(code: string): WebSocket {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return new WebSocket(`${proto}//${window.location.host}/ws/rooms/${code}`);
+  const { protocol, host } = new URL(API_ORIGIN || window.location.origin);
+  const proto = protocol === 'https:' ? 'wss:' : 'ws:';
+  return new WebSocket(`${proto}//${host}/ws/rooms/${code}`);
 }
 
 export type SocketStatus = 'connecting' | 'open' | 'gone';

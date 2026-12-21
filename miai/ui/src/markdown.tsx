@@ -89,7 +89,7 @@ export function markdownDocuments(load: Catalog<() => Promise<{ default: string 
   const text = (language: Language): DocumentText => lazyComponent(() => load[language]().then(document_ => ({
     default: (props: { children: (source: string) => React.ReactNode }) => <>{props.children(document_.default)}</>,
   })));
-  return { en: text('en'), 'zh-Hans': text('zh-Hans'), 'zh-Hant': text('zh-Hant'), ja: text('ja') };
+  return { en: text('en'), ko: text('ko'), 'zh-Hans': text('zh-Hans'), 'zh-Hant': text('zh-Hant'), ja: text('ja') };
 }
 
 export interface MarkdownPageProps {

@@ -13,3 +13,5 @@ __pycache__/
 *.dll
 *.dylib
 /riichi_runtime/native_files.py
+dist-web/
+.wrangler/

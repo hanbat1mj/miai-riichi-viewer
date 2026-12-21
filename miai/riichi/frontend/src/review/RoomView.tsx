@@ -22,13 +22,15 @@ import { portraitReviewTracks, roomRows } from './roomLayout';
 import { ReviewReport } from './Report';
 import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, OddsSwitch, useDecisionView } from './DecisionView';
 import { decisionAt, readReview } from './reviewStep';
+import { useOriginalLink } from '../web/Web';
 import { strings } from '../i18n';
 import type { RiichiStrings } from '../i18n';
 import { Tipped } from '../board/Tipped';
 import { TurnsWindow } from './TurnsWindow';
 import { gameChange } from '../board/replay';
 import type { HandSummary } from '../board/replay';
-import { closeness, modeName, policyOnly } from './review';
+import { Fit } from '../Fit';
+import { closeness, luckOf, modeName, policyOnly, signedPt } from './review';
 import type { Belief } from './review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
 import { tableNames } from '../board/live';
@@ -98,11 +100,12 @@ export function RoomShell(props: {
   connected: boolean;
 }): JSX.Element {
   const t = useStrings(strings);
+  const original = useOriginalLink();
   return (
     <div className="rr-room review">
       <aside className="side-panel" aria-label={t.defence} />
       <div className="game-table">
-        <GamePaneHeader brand={t.brand} connected={props.connected} onHome={props.onHome} links={[]} />
+        <GamePaneHeader brand={t.brand} connected={props.connected} onHome={props.onHome} links={original} />
         <div className="table-area">
           <div className="room-message">
             <p role="status">{props.message}</p>
@@ -143,8 +146,8 @@ function handResult(t: RiichiStrings, hand: HandSummary, names: string[]): JSX.E
 function HandColumns(): JSX.Element {
   return (
     <colgroup>
-      <col style={{ width: '19%' }} /><col style={{ width: '34%' }} /><col style={{ width: '13%' }} />
-      <col style={{ width: '17%' }} /><col style={{ width: '17%' }} />
+      <col style={{ width: '16%' }} /><col style={{ width: '27%' }} /><col style={{ width: '11%' }} />
+      <col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '12%' }} /><col style={{ width: '12%' }} />
     </colgroup>
   );
 }
@@ -168,6 +171,7 @@ function tone(n: number | null): string {
 
 export function RoomView(props: RoomViewProps): JSX.Element {
   const t = useStrings(strings);
+  const original = useOriginalLink();
   // Identity comes from the review, including inherited seats in an edited game.
   const { shown: displayed, preview } = useModelPreview(props.models);
   const { seating, current: shown } = displayed!;
@@ -192,12 +196,14 @@ export function RoomView(props: RoomViewProps): JSX.Element {
     });
     return { handStarts, turnStops, differStops };
   }, [steps, hands, byStep]);
-  // A review opens on the deal of East 1, the game from its start; a step asked for past either end is the nearest one.
+  // A finished game's review opens on its summary, the last step, and goes on from there to the deal of East 1; one
+  // without a summary opens on that deal. A step asked for past either end is the nearest one.
   // A simulation opens where Miai took the hand over, an edited position on the frame it was edited at.
   const [idx, setIdx] = React.useState(() => (props.initialStep !== undefined
     ? Math.min(Math.max(props.initialStep, 0), steps.length - 1)
     : (review.branch ? stepAt[review.branch.at - 1] : undefined)
-      ?? (review.edited ? stepAt[review.edited.focus] : undefined) ?? hands[0]?.start ?? 0));
+      ?? (review.edited ? stepAt[review.edited.focus] : undefined)
+      ?? (steps[steps.length - 1]?.kind === 'summary' ? steps.length - 1 : undefined) ?? hands[0]?.start ?? 0));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Tells each new step; onStep (Room's keepStep) only writes the address and is rebuilt every render.
   React.useEffect(() => { props.onStep?.(idx); }, [idx]);
   const [open, setOpen] = React.useState(props.initialOpen ?? false);
@@ -335,6 +341,9 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const policy = policyOnly(review);
   const total = review.summary;
   const gamePoints = gameChange(review.events, hands, viewer);
+  // The split is the reviewed seat's alone, and only where it has a row for every hand.
+  const split = viewer === review.seat ? luckOf(review) : null;
+  const luck = split !== null && split.hands.length === hands.length ? split : null;
   return (
     <div className={`rr-room review playing${policy ? ' policy-only' : ''}`} style={props.layout.portrait ? { gridTemplateRows: portraitReviewTracks } : undefined}>
       {!policy && <DefencePanel count={counts.defence} at={at} ui={ui} />}
@@ -345,6 +354,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
           connected
           onHome={props.onHome}
           links={[
+            ...original,
             { label: viewBefore || undefined, value: <span title={review.names[viewer]}>{review.names[viewer]}</span>, after: viewAfter || undefined },
             ...(review.mode === 'custom' ? [] : [{ label: t.mode, value: modeName(t, review.mode) }]),
             { label: t.gameLength, value: review.east ? t.eastOnly : t.hanchan },
@@ -404,8 +414,9 @@ export function RoomView(props: RoomViewProps): JSX.Element {
                     <HandColumns />
                     <thead>
                       <tr>
-                        <th>{t.colHand}</th><th>{t.colResult}</th><th className="num">{t.colPoints}</th>
-                        <th className="num">{t.colAgreement}</th><th className="num">{t.colBadRate}</th>
+                        <th><Fit>{t.colHand}</Fit></th><th><Fit>{t.colResult}</Fit></th><th className="num"><Fit>{t.colPoints}</Fit></th>
+                        <th className="num"><Fit>{t.colAgreement}</Fit></th><th className="num"><Fit>{t.colBadRate}</Fit></th>
+                        <th className="num" title={t.luckHelp}><Fit>{t.colSkill}</Fit></th><th className="num" title={t.luckHelp}><Fit>{t.colLuck}</Fit></th>
                       </tr>
                     </thead>
                   </table>
@@ -420,11 +431,13 @@ export function RoomView(props: RoomViewProps): JSX.Element {
                         return (
                           <tr key={i} className={`open ${st.hand === i ? 'on' : ''}`} onClick={() => { go(hand.start); setShowHands(false); }}>
                             {/* The round's name is the row's button, for the keyboard; a click anywhere on the row opens it too. */}
-                            <td><button type="button" className="row-open">{t.roundShort(WIND_INDEX[hand.bakaze] ?? 0, hand.kyoku)}{hand.honba ? t.honba(hand.honba) : ''}</button></td>
+                            <td><button type="button" className="row-open"><Fit>{t.roundShort(WIND_INDEX[hand.bakaze] ?? 0, hand.kyoku)}{hand.honba ? t.honba(hand.honba) : ''}</Fit></button></td>
                             <td>{handResult(t, hand, review.names)}</td>
                             <td className={`num ${tone(points)}`}>{signed(points)}</td>
                             <td className="num">{row.judged ? t.rate(row.agreement, row.judged) : '–'}</td>
                             <td className={`num ${row.bad ? 'neg' : ''}`}>{row.judged ? t.rate(row.bad, row.judged) : '–'}</td>
+                            <td className={`num ${luck && luck.hands[i].skill < -0.05 ? 'neg' : ''}`}>{luck ? signedPt(luck.hands[i].skill) : '–'}</td>
+                            <td className={`num ${luck ? tone(Math.round(luck.hands[i].luck * 10)) : ''}`}>{luck ? signedPt(luck.hands[i].luck) : '–'}</td>
                           </tr>
                         );
                       })}
