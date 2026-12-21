@@ -27,11 +27,12 @@ import { strings } from '../i18n';
 import type { RiichiStrings } from '../i18n';
 import { Tipped } from '../board/Tipped';
 import { TurnsWindow } from './TurnsWindow';
+import { Timeline } from './Timeline';
 import { gameChange } from '../board/replay';
 import type { HandSummary } from '../board/replay';
 import { Fit } from '../Fit';
 import { WEB } from '../web/edition';
-import { closeness, lossesOf, luckOf, modeName, policyOnly, REWARD_UNIT, signedPt } from './review';
+import { closeness, faultOf, lossesOf, luckOf, modeName, policyOnly, REWARD_UNIT, signedPt } from './review';
 import type { Belief } from './review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
 import { placeNames, tableNames } from '../board/live';
@@ -196,8 +197,9 @@ export function RoomView(props: RoomViewProps): JSX.Element {
       : placeNames(steps[0], seating.names.length, seating.seat, t) }), [shown.review, steps, seating, namesShown, t]);
   const viewer = review.seat;
   // Walk in replay order so a dealer's opening decision can only be a stop once.
-  const { handStarts, turnStops, differStops } = React.useMemo(() => {
+  const { handStarts, turnStops, differStops, doubtfulStops, badStops } = React.useMemo(() => {
     const handStarts: number[] = [], turnStops: number[] = [], differStops: number[] = [];
+    const doubtfulStops: number[] = [], badStops: number[] = [];
     steps.forEach((s, i) => {
       const opening = hands[s.hand].start === i;
       const gameEnd = s.kind === 'final' || s.kind === 'summary';
@@ -206,8 +208,11 @@ export function RoomView(props: RoomViewProps): JSX.Element {
       if (opening || gameEnd) handStarts.push(i);
       if (decision || settlement) turnStops.push(i);
       if (opening || decision?.matched === false || settlement) differStops.push(i);
+      // These two stop at the moves alone, so each press is the next one.
+      const fault = decision ? faultOf(decision) : null;
+      if (fault !== null) (fault === 'doubtful' ? doubtfulStops : badStops).push(i);
     });
-    return { handStarts, turnStops, differStops };
+    return { handStarts, turnStops, differStops, doubtfulStops, badStops };
   }, [steps, hands, byStep]);
   // A finished game's review opens on its summary, the last step, and goes on from there to the deal of East 1; one
   // without a summary opens on that deal. A step asked for past either end is the nearest one.
@@ -344,8 +349,8 @@ export function RoomView(props: RoomViewProps): JSX.Element {
 
   const pair = (prevLabel: string, prev: number | undefined, nextLabel: string, next: number | undefined) => (
     <>
-      <button type="button" className="action-btn" disabled={prev === undefined} onClick={() => go(prev)}>{stepLabel(prevLabel)}</button>
-      <button type="button" className="action-btn" disabled={next === undefined} onClick={() => go(next)}>{stepLabel(nextLabel)}</button>
+      <button type="button" className="action-btn step-btn" disabled={prev === undefined} onClick={() => go(prev)}><Fit>{stepLabel(prevLabel)}</Fit></button>
+      <button type="button" className="action-btn step-btn" disabled={next === undefined} onClick={() => go(next)}><Fit>{stepLabel(nextLabel)}</Fit></button>
     </>
   );
 
@@ -511,12 +516,17 @@ export function RoomView(props: RoomViewProps): JSX.Element {
               </span>
               {pair(t.navPrevHand, before(handStarts), t.navNextHand, after(handStarts))}
               {pair(t.navPrevTurn, before(turnStops), t.navNextTurn, after(turnStops))}
-              {pair(t.navPrevDiffer, before(differStops), t.navNextDiffer, after(differStops))}
               {pair(t.navPrevStep, prevStep, t.navNextStep, nextStep)}
+              {pair(t.navPrevDiffer, before(differStops), t.navNextDiffer, after(differStops))}
+              {pair(t.navPrevDoubtful, before(doubtfulStops), t.navNextDoubtful, after(doubtfulStops))}
+              {pair(t.navPrevBad, before(badStops), t.navNextBad, after(badStops))}
             </div>
           </div>
         </div>
       </div>
+      <PanelBoundary name="timeline" shows={idx}>
+        <Timeline review={review} view={view} byStep={byStep} stops={turnStops} step={idx} onGo={go} />
+      </PanelBoundary>
       <DecisionZoom ui={ui} />
     </div>
   );

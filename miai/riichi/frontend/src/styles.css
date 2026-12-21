@@ -372,7 +372,8 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .side-panel, .side-col,
 .portrait .playing .side-col > :first-child,
 .portrait .playing .controls > :first-child,
-.portrait .playing .side-foot {
+.portrait .playing .side-foot,
+.timeline {
   background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-panel);
 }
 .side-panel {
@@ -989,24 +990,33 @@ button.center-meta:hover .left { color: var(--text); }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: 688px minmax(0, 1fr);
 }
+/* A review has a fifth line of buttons, which takes the attack panel's last row, and the game's bar under it all. */
+.playing .side-col { --attack-height: calc(8 * var(--line) + 6px); }
+.canvas:not(.portrait) .rr-room.review:not(.editor) { grid-template-rows: 688px 38px; row-gap: 10px; }
+.canvas:not(.portrait) .rr-room.review:not(.editor):not(.playing) > * { height: 688px; }
+.canvas:not(.portrait) .playing > .timeline { grid-area: 2 / 1 / 3 / 4; }
 .portrait .rr-room.review > .game-table { grid-area: 1 / 1 / 2 / 3; }
 .portrait .playing .side-col, .portrait .playing .controls { display: contents; }
-.portrait .playing > .defence { grid-area: 3 / 1 / 5 / 2; }
-.portrait .playing .side-col > :first-child { grid-area: 2 / 2 / 4 / 3; }
-.portrait .playing .controls > :first-child { grid-area: 2 / 1; }
-.portrait .playing .side-foot { grid-area: 4 / 2; }
+.portrait .playing > .timeline { grid-area: 2 / 1 / 3 / 3; }
+.portrait .playing > .defence { grid-area: 4 / 1 / 6 / 2; }
+.portrait .playing .side-col > :first-child { grid-area: 3 / 2 / 5 / 3; }
+.portrait .playing .controls > :first-child { grid-area: 3 / 1; }
+.portrait .playing .side-foot { grid-area: 5 / 2; }
 /* Under the attack panel every gap is the 7 px a line leaves between its buttons: the decision card's box from the rules
    above and below it, and the buttons from their rule and the column's end. The buttons' four lines and the 7 px take
    188; the card has what is left. */
 .side-col .dcard { flex: 1; height: auto; padding: 7px 12px; }
 .side-col .side-foot { flex: none; padding: 3.5px 12px; }
 .side-col .nav { flex: none; grid-template-rows: repeat(4, var(--line)); row-gap: 0; align-items: center; }
+.playing .side-col .nav { grid-template-rows: repeat(5, var(--line)); }
+.playing .model-menu { height: calc(3 * var(--line) + var(--side-btn)); }
 /* The controls' human check and a branch's error open over the decision card, above the buttons that asked. */
 .side-col .side-foot { position: relative; }
 .side-col .side-foot .human-check { top: auto; bottom: calc(100% + 6px); }
 .header-original { color: inherit; }
 /* As tall as the live table's call buttons; a line leaves them about the 6px apart the grid's columns are. */
 .side-col .nav .action-btn { height: var(--side-btn); }
+.side-col .nav .step-btn { padding: 0 2px; }
 /* A button that opens a new tab (a branch, a game's log) says so by the mark after its name. */
 :is(.action-btn, .secondary-button):has(.new-tab-mark) { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
 .new-tab-mark { width: 10px; height: 10px; flex: none; color: var(--text-secondary); }
@@ -1021,6 +1031,57 @@ button.center-meta:hover .left { color: var(--text); }
 /* Two blocks side by side hold a three-tile meld at the table's size, with its verb. */
 .dcard.vs .dside { padding-left: 5px; padding-right: 5px; }
 .dcard .dact.call { gap: 4px; }
+/* The game's bar: a place a turn, the hands' names over it, a mark on each move that is not Miai's (grey), a bad one's
+   red and a big one's larger, and the step on the table. */
+.timeline { position: relative; display: flex; align-items: center; gap: 24px; min-width: 0; padding: 0 16px; }
+.timeline-track { position: relative; flex: 1; min-width: 0; height: 100%; cursor: pointer; touch-action: pan-y; }
+.timeline-track:focus { outline: none; }
+.timeline-track:focus-visible { outline: 2px solid var(--button); outline-offset: 4px; border-radius: 4px; }
+.timeline-line, .timeline-done { position: absolute; left: 0; bottom: 10px; height: 3px; border-radius: 2px; background: var(--border); }
+.timeline-line { right: 0; }
+.timeline-done { background: var(--border-strong); }
+.timeline-hand { position: absolute; top: 4px; bottom: 5px; overflow: hidden; border-left: 1px solid var(--border-strong); pointer-events: none; }
+.timeline-hand > span {
+  display: flex; flex-wrap: wrap; height: 13px; overflow: hidden; padding-left: 4px; line-height: 13px; white-space: pre; color: var(--text-secondary);
+  font-size: var(--type-label-size); font-weight: var(--type-label-weight);
+}
+.timeline-hand b { font-weight: inherit; }
+.timeline-turn {
+  position: absolute; top: 3px; transform: translateX(-50%); line-height: 13px; pointer-events: none; color: var(--text-secondary);
+  font-size: var(--type-label-size); font-weight: var(--type-label-weight); font-variant-numeric: tabular-nums;
+}
+.timeline-scope { flex: none; display: flex; padding: 2px; border-radius: 6px; background: var(--bg-page); }
+.timeline-scope button {
+  height: 22px; padding: 0 9px; border: 0; border-radius: 4px; background: none; color: var(--text-secondary); white-space: nowrap; cursor: pointer;
+  font-family: inherit; font-size: var(--type-label-size); font-weight: var(--type-label-weight);
+}
+.timeline-scope button[aria-pressed="true"] { background: var(--bg-panel); color: var(--text); box-shadow: 0 0 0 1px var(--border-strong); }
+.timeline-scope button:disabled { opacity: var(--opacity-dim); cursor: default; }
+.timeline-scope button:focus-visible { outline: 2px solid var(--button); outline-offset: 1px; }
+.mark { display: block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark-doubtful); }
+.timeline { --mark-doubtful: color-mix(in srgb, var(--text-secondary) 62%, var(--bg-panel)); }
+.mark.bad, .mark.big { background: var(--bad); }
+.mark.big { width: 12px; height: 12px; }
+/* One hand's places stand well apart, so its marks can be larger. */
+.one-hand .timeline-track .mark { width: 9px; height: 9px; }
+.one-hand .timeline-track .mark.big { width: 15px; height: 15px; }
+.timeline-track .mark { position: absolute; bottom: 11.5px; transform: translate(-50%, 50%); box-shadow: 0 0 0 1px var(--bg-panel); pointer-events: none; }
+.timeline-at { position: absolute; bottom: 2px; width: 3px; height: 19px; margin-left: -1.5px; border-radius: 2px; background: var(--done); box-shadow: 0 0 0 1px var(--bg-panel); pointer-events: none; }
+.timeline-tip {
+  position: absolute; bottom: calc(100% + 6px); z-index: 30; padding: 5px 10px; white-space: nowrap; pointer-events: none;
+  background: var(--overlay); backdrop-filter: blur(6px); border: 1px solid var(--border-strong); border-radius: 6px;
+  box-shadow: var(--shadow-panel); color: var(--text); font-size: var(--type-small-size); font-weight: var(--type-small-weight);
+}
+.timeline-key { flex: none; display: flex; align-items: center; gap: 12px; color: var(--text-secondary); font-size: var(--type-label-size); font-weight: var(--type-label-weight); }
+.timeline-key > span:not(.nav-help) { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.timeline-key .nav-help { margin: 0; }
+.timeline-key .nav-help-tip { left: auto; right: 0; }
+.timeline-key .nav-help-tip .nav-help-row span { text-align: left; }
+.portrait .timeline { flex-direction: column-reverse; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0 16px 2px; }
+.portrait .timeline-scope { position: absolute; z-index: 1; left: 12px; top: 3px; }
+.portrait .timeline-scope button { height: 20px; }
+.portrait .timeline-track { flex: none; height: 38px; }
+.portrait .timeline-key { height: 22px; justify-content: flex-end; }
 /* The switch is DouDizhu's Sort switch (HandSortToggle, shared in ui/chrome.css) without its label. */
 /* A switch in two lines, centred: its name (the label role, as the columns' names) above, the switch below
    (the markup keeps the input just before the switch). The pair is the switch's own width, so the switch stands in

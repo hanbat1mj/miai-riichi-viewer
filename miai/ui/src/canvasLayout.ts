@@ -17,7 +17,7 @@
 export const DESKTOP_WINDOW = { width: 1280, height: 720 };
 const PORTRAIT_WIDTH = 656;
 
-export type PortraitForm = 'none' | { minHeight: number } | { height: number };
+export type PortraitForm = 'none' | { minHeight: number; /** What a landscape canvas adds below the standard one, 16px of it from the margins. */ desktopExtra?: number } | { height: number };
 export interface CanvasLayout {
   portrait: boolean;
   height: number;
@@ -36,6 +36,7 @@ export function canvasLayout(form: PortraitForm, { width, height: windowHeight }
   }
   // The centered canvas has 16px of padding on each edge. In a captioned
   // window, fit the content and 8px of each vertical margin inside the viewport.
-  const visibleHeight = DESKTOP_WINDOW.height - (caption > 0 ? 2 * 8 : 0);
-  return { portrait: false, ...DESKTOP_WINDOW, scale: Math.min(width / DESKTOP_WINDOW.width, height / visibleHeight) };
+  const extra = form !== 'none' && 'desktopExtra' in form ? form.desktopExtra ?? 0 : 0;
+  const visibleHeight = DESKTOP_WINDOW.height + extra - (caption > 0 || extra > 0 ? 2 * 8 : 0);
+  return { portrait: false, width: DESKTOP_WINDOW.width, height: DESKTOP_WINDOW.height + extra, scale: Math.min(width / DESKTOP_WINDOW.width, height / visibleHeight) };
 }

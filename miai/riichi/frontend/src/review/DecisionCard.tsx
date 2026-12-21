@@ -21,7 +21,7 @@ import { MeldTiles, meldOf } from '../board/Board';
 import type { ReviewHover } from '../board/handInteraction';
 import { strings } from '../i18n';
 import type { RiichiStrings } from '../i18n';
-import { followingDiscards, lossText, worthAgainst, worthOf, worthText } from './review';
+import { faultOf, followingDiscards, lossText, worthAgainst, worthOf, worthText } from './review';
 import type { ReviewDecision, ReviewOption } from './review';
 import { Tile } from '../board/Tile';
 
@@ -142,11 +142,12 @@ export function DecisionCard(props: {
     );
   }
   if (d.played === 0) return <div className="dcard">{block(d.matched === null ? label : `${label} · ${t.same}`, pick, d.matched === null ? 'miai' : 'same', false, 1)}</div>;
+  const fault = faultOf(d);
   return (
     <div className="dcard vs">
       {block(label, pick, 'miai', true, d.bad ? 1 : pick.p)}
       <span className="dvs-sep" aria-hidden="true">≠</span>
-      {block(d.bad ? t.badMove : t.differs, d.options[d.played], d.bad ? 'bad' : 'differs', true, d.bad ? 1 : d.options[d.played].p)}
+      {block(fault === 'big' ? t.bigBadMove : d.bad ? t.badMove : fault === 'doubtful' ? t.doubtfulMove : t.differs, d.options[d.played], d.bad ? 'bad' : 'differs', true, d.bad ? 1 : d.options[d.played].p)}
     </div>
   );
 }

@@ -271,6 +271,20 @@ export function lossesOf(review: Review): { mean: number; bad: number } | null {
   return { mean: judged === 0 ? 0 : -all / judged / REWARD_UNIT, bad: -bad / REWARD_UNIT };
 }
 
+/** A bad move that also gives up at least this much against Miai's pick, in pt, is a big one. */
+const BIG_BLUNDER_LOSS = 1.0;
+
+/** How a judged decision went wrong: `doubtful` is not Miai's pick but a move it gives a real chance, `bad` one under
+ *  Miai's 1%, `big` a bad one that also gave up BIG_BLUNDER_LOSS. Null for Miai's own move and for one not judged. */
+export type Fault = 'doubtful' | 'bad' | 'big';
+
+export function faultOf(d: ReviewDecision): Fault | null {
+  if (d.played === null || d.matched !== false) return null;
+  if (!d.bad) return 'doubtful';
+  const pick = d.options[0].reward, made = d.options[d.played].reward;
+  return pick !== null && made !== null && (pick - made) / REWARD_UNIT >= BIG_BLUNDER_LOSS ? 'big' : 'bad';
+}
+
 /** The game's result for the seat, split into what its own moves gave up against Miai's picks (`skill`) and the rest
  *  (`luck`: deals, draws and the other seats), in pt on the game end's scale. Each judged decision's loss is skill;
  *  the change in Miai's expectation between one of the seat's moves and its next decision is luck, as is the step from

@@ -19,25 +19,17 @@ import { useStrings } from '@miai/ui';
 import { Fit } from '../Fit';
 import { strings } from '../i18n';
 import type { HandSummary } from '../board/replay';
-import { finalPlaceOf, lossesOf, lossText, luckOf, luckVerdict, meanLossText, REWARD_UNIT, signedPt } from './review';
+import { faultOf, finalPlaceOf, lossesOf, lossText, luckOf, luckVerdict, meanLossText, signedPt } from './review';
 import type { Review } from './review';
 
-/** A bad move (Miai's chance under 1%) that also gives up at least this much against Miai's pick, in pt. */
-const BIG_BLUNDER_LOSS = 1.0;
 /** Stars fall by one for each this much mean loss per judged decision, in pt; half stars, 0.5 to 5. Calibrated on
  *  four mid-rank Riichi City players in one hanchan (0.08 to 0.16 pt). */
 const LOSS_PER_STAR = 0.06;
 
-/** Bad moves that gave up at least BIG_BLUNDER_LOSS, among the judged decisions. */
+/** The big blunders among the judged decisions; null where the review says nothing of what a move gives up. */
 function bigBlundersOf(review: Review): number | null {
-  let count = 0;
-  for (const d of review.decisions) {
-    if (d.played === null || d.matched === null || !d.bad) continue;
-    const pick = d.options[0].reward, made = d.options[d.played].reward;
-    if (pick === null || made === null) return null;
-    if ((pick - made) / REWARD_UNIT >= BIG_BLUNDER_LOSS) count += 1;
-  }
-  return count;
+  if (review.decisions.some(d => d.bad && d.options[0].reward === null)) return null;
+  return review.decisions.filter(d => faultOf(d) === 'big').length;
 }
 
 /** The game's rating from its mean loss per judged decision: 0.5 to 5 stars in halves. */
