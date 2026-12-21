@@ -26,6 +26,7 @@ import type { BotMode, EditRequest, Paths, ReviewRequest } from './generated/con
 import { modesFor, STYLE_LETTERS, type Players, type ReviewMode, type TenhouLog } from './review/review';
 import { askReview, editReview, openEvents, type EditSubmission } from './api';
 import { desktop } from './desktop';
+import { withReview } from './web/shelf';
 import { modelRows, reviewName, rowsFor } from './modelList';
 
 /** The desktop's own routes: an entry of the size's model list, named by the list's revision and its index there, and
@@ -93,6 +94,14 @@ function remember(id: string, set: ComparisonSet): void {
   window.localStorage.setItem(KEY_PREFIX + id, JSON.stringify(set));
   cache.set(id, set);
   for (const listener of listeners) listener();
+}
+
+/** Reviews deleted from the browser take what was remembered beside them along. */
+export function forgetComparisons(ids: Iterable<string>): void {
+  for (const id of ids) {
+    window.localStorage.removeItem(KEY_PREFIX + id);
+    cache.delete(id);
+  }
 }
 
 /** A page's view of what is remembered beside a main review, updated as each comparison is asked for. */
@@ -204,7 +213,7 @@ async function submitComparison(id: string, { edit, headers }: ComparisonSource,
   // A desktop review belongs to this installation. Never ask the public site for its record.
   const { signal } = new AbortController();
   const url = new URL('/api/review-logs/' + id, API_ORIGIN || window.location.origin);
-  const { log, seat } = await readPublicJson<{ log: TenhouLog; seat: number }>(url, signal);
+  const { log, seat } = await withReview(id, () => readPublicJson<{ log: TenhouLog; seat: number }>(url, signal));
   return local === null ? askReview(log, seat, mode, headers, signal)
     : api('POST /api/local/reviews', { body: { ...local, request: { log, seat, mode } }, headers });
 }

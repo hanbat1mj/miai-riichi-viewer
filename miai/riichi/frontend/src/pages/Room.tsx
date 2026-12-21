@@ -15,7 +15,7 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 import React from 'react';
-import { CanvasFrame, useErrorText, usePlayerErrorText, useStrings } from '@miai/ui';
+import { CanvasFrame, ServerError, useErrorText, usePlayerErrorText, useStrings } from '@miai/ui';
 import type { CanvasLayout, PlayerErrorCode } from '@miai/ui';
 import { getReview, unreachable } from '../api';
 import { searchWithStep, stepInSearch } from '../review/place';
@@ -28,6 +28,8 @@ import type { BranchActions } from '../review/RoomView';
 import { useTilesReady } from '../board/Tile';
 import { useHumanCheck } from '../humanCheck';
 import { useModelReviews } from '../review/models';
+import { WEB } from '../web/edition';
+import { webStrings } from '../web/strings';
 import type { MainReview } from '../review/models';
 
 const POLL_MS = 1500;
@@ -43,6 +45,7 @@ export default function Room(props: RoomProps): JSX.Element {
   const t = useStrings(strings);
   const errorText = useErrorText();
   const playerErrorText = usePlayerErrorText();
+  const web = useStrings(webStrings);
   const [status, setStatus] = React.useState<ReviewStatus | null>(null);
   const [error, setError] = React.useState<unknown>(null);
   // The comparisons beside it, each followed on its own: the switch shows one model at a time, a ready
@@ -102,7 +105,7 @@ export default function Room(props: RoomProps): JSX.Element {
     } else if (models !== null) {
       return <RoomShell onHome={home} connected={connected} message={t.loading} />;
     } else if (error !== null) {
-      return <RoomShell onHome={home} connected={connected} message={errorText(error)} detail={<BackHome label={t.backHome} onHome={home} />} />;
+      return <RoomShell onHome={home} connected={connected} message={WEB && error instanceof ServerError && error.code === 'review_not_found' ? web.notHere : errorText(error)} detail={<BackHome label={t.backHome} onHome={home} />} />;
     } else if (status?.status === 'failed') {
       return <RoomShell onHome={home} connected={connected} message={playerErrorText(status.error as PlayerErrorCode)} detail={<BackHome label={t.backHome} onHome={home} />} />;
     } else if (status?.status === 'queued' || status?.status === 'running') {

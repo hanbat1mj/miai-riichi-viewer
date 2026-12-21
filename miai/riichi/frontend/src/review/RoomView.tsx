@@ -340,6 +340,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const counts = roomRows(props.layout);
   const policy = policyOnly(review);
   const total = review.summary;
+  const tight = original.length > 0 && Boolean(props.branching?.original) && Boolean(review.branch || review.edited);
   const gamePoints = gameChange(review.events, hands, viewer);
   // The split is the reviewed seat's alone, and only where it has a row for every hand.
   const split = viewer === review.seat ? luckOf(review) : null;
@@ -356,8 +357,9 @@ export function RoomView(props: RoomViewProps): JSX.Element {
           links={[
             ...original,
             { label: viewBefore || undefined, value: <span title={review.names[viewer]}>{review.names[viewer]}</span>, after: viewAfter || undefined },
-            ...(review.mode === 'custom' ? [] : [{ label: t.mode, value: modeName(t, review.mode) }]),
-            { label: t.gameLength, value: review.east ? t.eastOnly : t.hanchan },
+            // With the original's link on the bar, a simulation or an edited position leaves these to the review it came from.
+            ...(review.mode === 'custom' || tight ? [] : [{ label: t.mode, value: modeName(t, review.mode) }]),
+            ...(tight ? [] : [{ label: t.gameLength, value: review.east ? t.eastOnly : t.hanchan }]),
             ...(review.edited && props.branching?.original ? [{
               label: t.edited,
               value: <a href={`/r/${review.edited.review}`} className="header-original"

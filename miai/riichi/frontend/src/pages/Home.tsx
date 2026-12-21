@@ -52,6 +52,7 @@ import { LATEST_CHANGELOG_DATE } from '../version';
 import { WEB } from '../web/edition';
 import { webStrings } from '../web/strings';
 import { Original, WebFooter, useServerOff } from '../web/Web';
+import { HeldReviews } from '../web/HeldReviews';
 import PlayerSwitch from './PlayerSwitch';
 import TenhouDispatch from '../tenhou/TenhouDispatch';
 
@@ -453,6 +454,8 @@ export default function Home(props: HomeProps): JSX.Element {
           </button>
         </ActionWithError>
       </section>
+
+      {WEB && tab === 'review' && <HeldReviews navigate={props.navigate} />}
 
       {hosted ? (
         <HomeFooter navigate={props.navigate} updated={LATEST_CHANGELOG_DATE} partner={PARTNER} />

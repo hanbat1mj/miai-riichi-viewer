@@ -353,6 +353,11 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   grid-auto-flow: column; grid-auto-columns: max-content;
   flex-shrink: 1; min-width: 0;
 }
+/* The web edition names the original first, and that name is always whole: the player's name after it shrinks instead. */
+.game-table > .game-pane-header .header-left:has(.header-based-on) {
+  grid-template-columns: max-content auto max-content auto minmax(0, max-content);
+  grid-auto-flow: column; grid-auto-columns: max-content;
+}
 .game-table > .game-pane-header .header-left > * { justify-self: start; white-space: nowrap; min-width: 0; max-width: 100%; }
 .game-table > .game-pane-header .header-link { overflow: hidden; text-overflow: ellipsis; }
 /* Each "·" leads the text after it, 4px before it, since that text keeps its place; the track before takes the slack. */
@@ -1267,4 +1272,34 @@ button.center-meta:hover .left { color: var(--text); }
 @media (pointer: coarse) {
   .web-footer a, .web-footer .language-picker-option { display: inline-flex; align-items: center; min-height: 44px; }
   .web-home { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; }
+}
+/* The browser's own reviews: every row's figures stand in the same columns. */
+.web-held { margin-top: 16px; }
+.web-held header { display: flex; align-items: baseline; gap: 8px; }
+.web-held h2 { margin: 0; font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); white-space: nowrap; }
+.web-held header p { margin: 0; flex: 1; min-width: 0; color: var(--text-secondary); font-size: var(--type-label-size); }
+.web-held :is(header, li) > button { flex: none; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: var(--type-label-size); cursor: pointer; }
+.web-held :is(header, li) > button:hover { color: var(--bad); }
+.web-held header > button { padding: 0; white-space: nowrap; }
+.web-held ul { list-style: none; margin: 0; padding: 0; }
+.web-held li { display: flex; align-items: center; border-top: 1px solid var(--border); }
+.web-held li > a {
+  flex: 1; min-width: 0; min-height: 44px; display: grid; grid-template-columns: 84px minmax(0, 1fr) 14px 58px 116px;
+  column-gap: 10px; align-items: center; color: inherit; text-decoration: none; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.web-held li > a:hover b { text-decoration: underline; }
+.web-held li b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.web-held :is(time, .web-held-model) { color: var(--text-secondary); font-size: var(--type-label-size); }
+.web-held .report-place { padding: 2px 8px; font-size: var(--type-label-size); }
+.web-held-rating { display: flex; align-items: center; justify-content: flex-end; gap: 6px; font-weight: var(--type-strong-weight); }
+.web-held-rating .stars > svg { width: 13px; height: 13px; }
+.web-held li > button { width: 36px; height: 44px; margin-right: -12px; padding: 0; display: grid; place-items: center; }
+.web-held li > button svg { width: 12px; height: 12px; }
+.web-held-blocked { margin: 16px 0 0; }
+/* The start button's error opens under it: this card makes room for that. */
+.card-panel:has(.action-with-error > .action-error) + .web-held { margin-top: 60px; }
+@media (max-width: 480px) {
+  .web-held li > a { grid-template-columns: 72px minmax(0, 1fr) auto auto; column-gap: 8px; }
+  .web-held-model { display: none; }
+  .web-held-rating .stars { display: none; }
 }

@@ -16,7 +16,8 @@
 # Reserved.
 """The public web edition's server: the desktop viewer's own engine and workers behind the gate (gate.py).
 
-It listens on 127.0.0.1 only and serves no page. What visitors ask is not logged.
+It listens on 127.0.0.1 only and serves no page. What visitors ask is not logged, and what it computes for them is
+deleted minutes later (forget.py): the browser keeps it.
 
     python -m miai.riichi.web --data DATA --models MODELS --port 8040 --origin https://miai.example.com
 """
@@ -32,6 +33,8 @@ import uvicorn
 from miai.riichi.local.__main__ import application
 from miai.riichi.local.packages import installed
 from miai.riichi.local.records import LocalSender
+from miai.riichi.review_store import review_stores
+from miai.riichi.web.forget import KEEP_SECONDS, Forgetting, Seal, install_copies
 from miai.riichi.web.gate import Gate, MAX_BODY
 from miai.server.file_io import file_lock
 from miai.server.main import install_lifespan, served
@@ -39,7 +42,6 @@ from miai.server.revision import running_commit
 
 # What one visitor may have in a rolling day (limits.py).
 REVIEWS, EDITS = 40, 200
-REVIEW_KEEP_DAYS = 180
 # New work is refused rather than fill the machine's disk.
 FREE_DISK_BYTES = 10 << 30
 
@@ -61,14 +63,18 @@ def main() -> None:
     args.data.mkdir(parents = True, exist_ok = True)
     with (args.data / 'viewer.lock').open('ab') as lock:
         file_lock(lock.fileno(), wait = False)
-        config = dict(installed(args.data.resolve(), args.models.resolve()), review_keep_days = REVIEW_KEEP_DAYS)
+        config = dict(installed(args.data.resolve(), args.models.resolve()), review_keep_days = KEEP_SECONDS / 86400,
+                      faults_dir = None)  # a fault's evidence would be the game that met it
         with application(config, SilentSender(), None, allowances = dict(reviews = REVIEWS, edits = EDITS)) as server:
             server.app.state.served_commit = running_commit()
+            install_copies(server.app, Seal(args.data / 'seal.key'), review_stores(config)['riichi.prepared.v4'])
             install_lifespan(server)
-            uvicorn.run(Gate(served(server.app), origin = args.origin,
-                             room = lambda: shutil.disk_usage(args.data).free > FREE_DISK_BYTES), host = '127.0.0.1', port = args.port,
-                        lifespan = 'on', access_log = False, proxy_headers = False, server_header = False,
-                        ws_max_size = MAX_BODY, limit_concurrency = 200, timeout_keep_alive = 30)
+            with Forgetting(config):
+                gate = Gate(served(server.app), origin = args.origin,
+                            room = lambda: shutil.disk_usage(args.data).free > FREE_DISK_BYTES)
+                uvicorn.run(gate, host = '127.0.0.1', port = args.port,
+                            lifespan = 'on', access_log = False, proxy_headers = False, server_header = False,
+                            ws_max_size = MAX_BODY, limit_concurrency = 200, timeout_keep_alive = 30)
 
 
 if __name__ == '__main__':

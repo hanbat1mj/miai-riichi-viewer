@@ -17,7 +17,9 @@
 import { ServerError, createApi } from '@miai/ui';
 import type { RequestHeaders } from '@miai/ui';
 import type { BotMode, DispatchRequest, EditRequest, Paths, RoomMode, TableRequest } from './generated/contract';
-import type { Belief, MjaiEvent, Players, ReviewMode, TenhouLog } from './review/review';
+import type { Belief, MjaiEvent, Players, ReviewMode, ReviewStatus, TenhouLog } from './review/review';
+import { WEB } from './web/edition';
+import { heldReview, holdReview, withReview } from './web/shelf';
 
 /** Every route this game's pages call, typed by the contract its servers keep (miai/riichi/contract.json). */
 const api = createApi<Paths>();
@@ -32,12 +34,12 @@ export function askReview(log: TenhouLog, seat: number, mode: ReviewMode, header
 
 /** Miai plays a review's hand on from the point where `at` of its events have happened; the status of the review it becomes. */
 export function simulateReview(id: string, at: number, belief: Belief, headers: RequestHeaders, signal: AbortSignal) {
-  return api('POST /api/reviews/{id}/simulate', { params: { id }, body: { at, belief }, headers, signal });
+  return withReview(id, () => api('POST /api/reviews/{id}/simulate', { params: { id }, body: { at, belief }, headers, signal }));
 }
 
 /** A single-hand table from that point, the player at the review's seat. */
 export function takeOverReview(id: string, at: number, belief: Belief, headers: RequestHeaders, signal: AbortSignal) {
-  return api('POST /api/reviews/{id}/take-over', { params: { id }, body: { at, belief }, headers, signal });
+  return withReview(id, () => api('POST /api/reviews/{id}/take-over', { params: { id }, body: { at, belief }, headers, signal }));
 }
 
 /** An edited stream as the page sends it: its events the page's own MJAI events. */
@@ -50,8 +52,15 @@ export function openEvents(events: readonly MjaiEvent[]): EditRequest['events'] 
 
 /** An edited stream sent for analysis: the status of its review, failed with `conflict` where the server's tracker
  *  cannot follow it. */
-export function editReview(body: EditSubmission & { mode: ReviewMode }, headers: RequestHeaders) {
-  return api('POST /api/edits/review', { body: { ...body, events: openEvents(body.events) }, headers });
+export async function editReview(body: EditSubmission & { mode: ReviewMode }, headers: RequestHeaders) {
+  const ask = (source: string | null) => api('POST /api/edits/review', { body: { ...body, source, events: openEvents(body.events) }, headers });
+  try {
+    return await withReview(body.source ?? null, () => ask(body.source ?? null));
+  } catch (error) {
+    // A position from a review only another browser holds stands on its own.
+    if (!WEB || !body.source || !(error instanceof ServerError) || error.code !== 'review_not_found') throw error;
+    return ask(null);
+  }
 }
 
 /** Prepare's model-free check of an edited stream before analysis, the analysis job's own admission: where it cannot
@@ -68,8 +77,12 @@ export function unreachable(error: unknown): boolean {
     || (error instanceof ServerError && !error.answered && [502, 503, 504].includes(error.status));
 }
 
-export function getReview(id: string) {
-  return api('GET /api/reviews/{id}', { params: { id } });
+export async function getReview(id: string): Promise<ReviewStatus> {
+  const held = WEB ? await heldReview(id) : null;
+  if (held !== null) return { id, status: 'done', reviewer: 'miai', review: held };
+  const answer = await api('GET /api/reviews/{id}', { params: { id } });
+  if (WEB && answer.status === 'done') void holdReview(id, answer.review).catch(() => undefined);
+  return answer;
 }
 
 /** A table's length: a single hand (East 1 of a hanchan, the game over at its end), East only, or a hanchan. */

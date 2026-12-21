@@ -325,7 +325,7 @@ export async function readAsset(path: string): Promise<ArrayBuffer> {
 /** A public file on the hosted site is independent of the local page protocol and session. */
 export async function readPublicJson<T>(url: URL, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw await requestError(response);
   return response.json();
 }
 

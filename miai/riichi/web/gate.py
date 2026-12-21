@@ -34,7 +34,7 @@ from typing import Callable
 
 ID, CODE = r"[0-9a-f]{20}", r"[A-Z0-9]{6}"
 READS = tuple(re.compile(path) for path in (
-    r"/api/human-check", r"/api/commands", rf"/api/reviews/{ID}", rf"/api/review-logs/{ID}", rf"/api/rooms/{CODE}",
+    r"/api/human-check", r"/api/commands", rf"/api/reviews/{ID}(?:/copy)?", rf"/api/review-logs/{ID}", rf"/api/rooms/{CODE}",
     rf"/log/{ID}",
 ))
 # Work a visitor asks for, with how many an address may ask in an hour. The day's own allowances are the app's (limits.py).
@@ -43,6 +43,7 @@ WRITES = tuple((re.compile(path), kind, hourly) for path, kind, hourly in (
     (r"/api/reviews", "review", 40),
     (rf"/api/reviews/{ID}/simulate", "review", 40),
     (rf"/api/reviews/{ID}/take-over", "table", 20),
+    (rf"/api/reviews/{ID}/copy", "copy", 240),
     (r"/api/rooms", "table", 20),
     (rf"/api/rooms/{CODE}/(?:leave|log|review)", "seat", 120),
     (r"/api/edits/review", "edit", 120),

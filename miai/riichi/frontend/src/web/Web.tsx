@@ -54,7 +54,7 @@ export function Original(): JSX.Element {
 /** The same on a table's bar, for a session that starts on a review's or a table's own address. */
 export function useOriginalLink(): { label: string; value: React.ReactNode }[] {
   const t = useStrings(webStrings);
-  return WEB ? [{ label: t.basedOn, value: <a className="header-original" href={ORIGINAL.href} {...outside}>{ORIGINAL.name}</a> }] : [];
+  return WEB ? [{ label: t.basedOn, value: <a className="header-original header-based-on" href={ORIGINAL.href} {...outside}>{ORIGINAL.name}</a> }] : [];
 }
 
 export function WebFooter(props: { navigate: (path: string) => void }): JSX.Element {

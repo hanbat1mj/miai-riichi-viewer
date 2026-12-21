@@ -65,6 +65,8 @@ class Database:
                 database.row_factory = sqlite3.Row
                 database.execute('PRAGMA synchronous = FULL')
                 database.execute('PRAGMA foreign_keys = ON')
+                # What is deleted is overwritten, not left in the file's free pages.
+                database.execute('PRAGMA secure_delete = ON')
                 self._connection = database
             else:
                 database = self._connection

@@ -7,11 +7,11 @@ It runs at [miai.gmsin.dev](https://miai.gmsin.dev/). Changed by hanbat1mj betwe
 - **Reviews:** star rating, bad-move and very-bad-move rates, final place, and how much of the result was luck or skill, for the game and each hand. A review opens on its summary.
 - **Languages:** Korean. Text that is too long for its place is narrowed instead of wrapped.
 - **Logs:** Riichi City logs by id, read through CityLogs.
-- **Web edition:** a public server (`miai/riichi/web`) and a static page (`npm run build:web`) that names the original, this source and what is kept. The page's design is changed accordingly, and its icon and preview picture are its own.
+- **Web edition:** a public server (`miai/riichi/web`) and a static page (`npm run build:web`) that names the original, this source and what is kept. The server keeps no logs or reviews: it deletes them about 10 minutes after they are done, and the reader's own browser keeps the reviews. The page's design is changed accordingly, and its icon and preview picture are its own.
 
 ## Running the web edition
 
 1. Set the two addresses in `miai/riichi/frontend/.env.web` and the host in `miai/riichi/frontend/functions/index.js`.
 2. `npm ci`, then `npm run build:web`. `miai/riichi/frontend/dist-web` is the page, for Cloudflare Pages.
 3. Build the native libraries as [BUILDING.md](BUILDING.md) says and install the models with `miai.riichi.local.packages`.
-4. Run `miai/riichi/web/run.sh` on macOS, or `python -m miai.riichi.web` elsewhere, and reach it through a tunnel. It trusts `CF-Connecting-IP`, so nothing but the tunnel may reach its port.
+4. Run `miai/riichi/web/run.sh` on macOS, or `python -m miai.riichi.web` elsewhere, and reach it through a tunnel. It signs the copies browsers keep with `seal.key` in its data folder: without that file the copies made before no longer work. It trusts `CF-Connecting-IP`, so nothing but the tunnel may reach its port.

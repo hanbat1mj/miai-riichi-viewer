@@ -50,7 +50,7 @@ export function starsFor(meanLoss: number): number {
 const STAR = 'M12 2.6l2.82 5.72c.15.3.43.5.76.55l6.31.92c.82.12 1.15 1.13.55 1.71l-4.56 4.45c-.24.23-.35.57-.29.9l1.08 6.28c.14.82-.72 1.44-1.45 1.06l-5.65-2.97a1 1 0 0 0-.93 0l-5.65 2.97c-.73.38-1.59-.24-1.45-1.06l1.08-6.28c.06-.33-.05-.67-.29-.9L2.24 11.5c-.6-.58-.27-1.59.55-1.71l6.31-.92c.33-.05.61-.25.76-.55z';
 
 /** Five stars, each empty, half or full: a full star drawn over the empty one, cut to its left half for a half. */
-function Stars(props: { stars: number; label: string }): JSX.Element {
+export function Stars(props: { stars: number; label: string }): JSX.Element {
   return (
     <span className="stars" role="img" aria-label={props.label}>
       {[0, 1, 2, 3, 4].map(i => {
