@@ -27,6 +27,7 @@ it only the answer that holds the record is kept.
 from __future__ import annotations
 
 import base64
+from concurrent.futures import Future, ThreadPoolExecutor
 import itertools
 import json
 import logging
@@ -118,7 +119,8 @@ class Window:
 
     def __init__(self, chrome: Chrome, counted: Path, site: str = majsoul.SITE) -> None:
         self.chrome, self.counted, self.site = chrome, counted, site
-        self.definitions = majsoul.Definitions()
+        self.definitions, self.aside = majsoul.Definitions(), ThreadPoolExecutor(1)
+        self.aside.submit(self.definitions.current)  # a first look, so that no visitor waits for it
         self.reads: list[float] = json.loads(counted.read_text()) if counted.is_file() else []
         self.rests_until = 0.0
         self.go("")  # where its owner signs in
@@ -137,12 +139,14 @@ class Window:
             time.sleep(min(SPACING, max(0, self.reads[-1] + SPACING - now)))
         self.reads.append(time.time())
         self.counted.write_text(json.dumps(self.reads))
-        protocol = self.definitions.current()
-        answer = self.watch(protocol, f"?paipu={link.game}")
+        # The game takes seconds to start: its definition is checked meanwhile.
+        definition = self.aside.submit(self.definitions.current)
+        answer = self.watch(definition, f"?paipu={link.game}")
+        protocol = definition.result()
         self.chrome("Page.navigate", self.chrome.page, url = "about:blank")  # nothing of the game stays open
         return majsoul.convert(protocol, self.record(answer), link.account)
 
-    def watch(self, protocol: majsoul.Protocol, query: str) -> dict:
+    def watch(self, definition: Future, query: str) -> dict:
         """Open a link and wait for the record the game asks for."""
         asked, seen = set(), []
         while not self.chrome.events.empty():
@@ -160,6 +164,7 @@ class Window:
                     raise ChromeLost("closed")
                 if name not in ("Network.webSocketFrameSent", "Network.webSocketFrameReceived") or event["response"]["opcode"] != 2:
                     continue
+                protocol = definition.result(OPENING)
                 frame = base64.b64decode(event["response"]["payloadData"])
                 if len(frame) < 3:
                     continue
