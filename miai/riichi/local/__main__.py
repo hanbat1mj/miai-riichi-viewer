@@ -227,7 +227,7 @@ def application(config: dict, sender: LocalSender, frontend: Path | None, *,
         seats = SeatQueries(database = config['database'], seat_dir = config['seat_dir'],
                             open_handler = action_handler, batch_limit = 64)
         backend = DesktopBackend(jobs, review_stores(config), LocalPools(jobs, client), topology, faults, connect,
-                                 facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = False,
+                                 facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = config.get('majsoul_links', False),
                                  allowances = None if allowances is None else Allowances(jobs.database, **allowances),
                                  engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)

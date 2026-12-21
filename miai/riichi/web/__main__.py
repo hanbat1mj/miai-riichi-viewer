@@ -33,6 +33,7 @@ import uvicorn
 from miai.riichi.local.__main__ import application
 from miai.riichi.local.packages import installed
 from miai.riichi.local.records import LocalSender
+from miai.riichi.majsoul import Reader
 from miai.riichi.review_store import review_stores
 from miai.riichi.web.forget import KEEP_SECONDS, Forgetting, Seal, install_copies
 from miai.riichi.web.gate import Gate, MAX_BODY
@@ -59,14 +60,17 @@ def main() -> None:
     parser.add_argument('--models', type = Path, required = True)
     parser.add_argument('--port', type = int, required = True)
     parser.add_argument('--origin', required = True)
+    parser.add_argument('--majsoul', type = Path, required = True, help = 'the account Mahjong Soul games are read with, if there')
     args = parser.parse_args()
     args.data.mkdir(parents = True, exist_ok = True)
+    majsoul = Reader(args.majsoul)
     with (args.data / 'viewer.lock').open('ab') as lock:
         file_lock(lock.fileno(), wait = False)
         config = dict(installed(args.data.resolve(), args.models.resolve()), review_keep_days = KEEP_SECONDS / 86400,
-                      faults_dir = None)  # a fault's evidence would be the game that met it
+                      majsoul_links = majsoul.configured, faults_dir = None)  # a fault's evidence would be the game that met it
         with application(config, SilentSender(), None, allowances = dict(reviews = REVIEWS, edits = EDITS)) as server:
             server.app.state.served_commit = running_commit()
+            server.app.state.majsoul = majsoul
             install_copies(server.app, Seal(args.data / 'seal.key'), review_stores(config)['riichi.prepared.v4'])
             install_lifespan(server)
             with Forgetting(config):

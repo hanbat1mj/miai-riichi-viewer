@@ -39,7 +39,7 @@ from miai.riichi.limits import Allowances, Service
 from miai.riichi.review_requests import LogOrigins, RequestAdmission, TENHOU, game_id, link_in, refused, review_id, simulation_id
 from miai.riichi.wire import (BranchRequest, CheckedEdit, EditCheck, EditRequest, HumanCheck, LinkRequest, ReadLink, ReviewProgress,
                               ReviewRequest, ReviewStatus)
-from miai.riichi import riichi_city
+from miai.riichi import majsoul, riichi_city
 from miai.riichi.tenhou import parse_link
 from miai.requests.record import read_zone
 from miai.server.broker.client import BrokerClient, BrokerUnavailable
@@ -260,7 +260,12 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
             log = await asyncio.to_thread(riichi_city.fetch, city[0])
             return JSONResponse({"log": log, "seat": city[1]})
         text = link_in(body.link)
+        reader = getattr(request.app.state, 'majsoul', None)
         try:
+            game = majsoul.parse_link(text) if reader is not None and reader.configured else None
+            if game is not None:
+                log, seat = await asyncio.to_thread(reader.read, game)
+                return JSONResponse({"log": log, "seat": seat})
             return await read_link(request, text)
         except PlayerError as error:
             site = urllib.parse.urlsplit(text).hostname or "no site"

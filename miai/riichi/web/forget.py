@@ -138,6 +138,9 @@ class Forgetting:
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def run(self) -> None:
+        # Whatever an earlier release deleted without overwriting goes here.
+        with self.jobs.connection() as conn:
+            conn.execute("VACUUM")
         while not self.stopped.wait(SWEEP_SECONDS):
             try:
                 self.sweep(time.time())

@@ -174,12 +174,13 @@ export default function Home(props: HomeProps): JSX.Element {
   const linkReady = canReadLink(kind, services) || (hosted && kind === 'majsoul' && services === null);
   // The hosted form accepts a pasted Majsoul link while configuration loads. The read itself waits for it.
   const majsoulDisabled = services?.majsoul_links === false;
+  const majsoulElsewhere = !hosted && kind === 'majsoul' && services?.majsoul_links !== true;
   const reviewHint = majsoulDisabled ? t.tenhouReviewHint : t.reviewHint;
   const reviewNotice = notice !== null ? t[notice]
     : kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null;
   const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text))
     ? (text.trim().startsWith('{') ? t.notALog : t.notALink)
-    : !hosted && kind === 'majsoul' ? (WEB ? web.majsoul : t.majsoulViaWeb) : null;
+    : majsoulElsewhere ? (WEB ? web.majsoul : t.majsoulViaWeb) : null;
   const logSeats = log === null ? players : logPlayers(log);
   function catalog(count: Players): ModelRow[] {
     if (!desktop) return standardRows(count);
@@ -246,7 +247,7 @@ export default function Home(props: HomeProps): JSX.Element {
     if (fromPaste) {
       const source = pastedKind(value);
       if (source === 'review') void onOpenReview(value);
-      if (busy !== 'review' && (source === 'link' || (hosted && source === 'majsoul'))) void onReadLink(value);
+      if (busy !== 'review' && (source === 'link' || ((hosted || services?.majsoul_links === true) && source === 'majsoul'))) void onReadLink(value);
     }
   }
 
@@ -426,7 +427,7 @@ export default function Home(props: HomeProps): JSX.Element {
               {busy === 'link' ? t.readingLink : t.readLink}
             </button>
           </ActionWithError>
-          {!hosted && kind === 'majsoul' && (
+          {majsoulElsewhere && (
             <a className="secondary-button" href={RIICHI_SITE + '/'} target="_blank" rel="noopener noreferrer"
               onClick={() => { void navigator.clipboard?.writeText(text.trim()).catch(() => undefined); }}><Fit>{WEB ? web.majsoulButton : t.majsoulOnWeb}</Fit></a>
           )}
