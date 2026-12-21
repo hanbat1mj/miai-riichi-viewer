@@ -75,7 +75,8 @@ def main() -> None:
             install_lifespan(server)
             with Forgetting(config):
                 gate = Gate(served(server.app), origin = args.origin,
-                            room = lambda: shutil.disk_usage(args.data).free > FREE_DISK_BYTES)
+                            room = lambda: shutil.disk_usage(args.data).free > FREE_DISK_BYTES,
+                            arrival = majsoul.expect if majsoul is not None else lambda: None)
                 uvicorn.run(gate, host = '127.0.0.1', port = args.port,
                             lifespan = 'on', access_log = False, proxy_headers = False, server_header = False,
                             ws_max_size = MAX_BODY, limit_concurrency = 200, timeout_keep_alive = 30)

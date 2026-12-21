@@ -406,6 +406,25 @@ class Reader:
 
     def __init__(self, path: Path) -> None:
         self.path, self.places = path, threading.BoundedSemaphore(WAITING)
+        self.expected = float("-inf")
+
+    def expect(self) -> None:
+        """Somebody opened the page: have the game open by the time a link comes. Asked once a minute at most."""
+        now = time.monotonic()
+        if now - self.expected < 60:
+            return
+        self.expected = now
+        threading.Thread(target = self._warm, daemon = True).start()
+
+    def _warm(self) -> None:
+        try:
+            with socket.socket(socket.AF_UNIX) as asking:
+                asking.settimeout(95)
+                asking.connect(str(self.path))
+                asking.sendall(b'{"warm": true}\n')
+                asking.recv(100)
+        except OSError:
+            pass  # a link that comes says it
 
     def read(self, link: Link) -> tuple[dict, int | None]:
         if not self.places.acquire(blocking = False):

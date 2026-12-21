@@ -102,9 +102,9 @@ class Pace:
 
 class Gate:
     def __init__(self, app, *, origin: str, visitors: Visitors | None = None, pace: Pace | None = None,
-                 room: Callable[[], bool] = lambda: True) -> None:
-        """``room``: whether the disk still holds what new work would keep."""
-        self.app, self.origin, self.room = app, origin.encode(), room
+                 room: Callable[[], bool] = lambda: True, arrival: Callable[[], None] = lambda: None) -> None:
+        """``room``: whether the disk still holds what new work would keep. ``arrival``: told that somebody opened the page."""
+        self.app, self.origin, self.room, self.arrival = app, origin.encode(), room, arrival
         self.visitors, self.pace = visitors or Visitors(), pace or Pace()
         self.sockets: dict[str, int] = {}
 
@@ -153,6 +153,8 @@ class Gate:
         if method == "GET" and any(route.fullmatch(path) for route in READS):
             if not self.pace.allows(name, "read", READS_A_MINUTE, 60):
                 return await self.answer(scope, send, 429, "review_queue_full")
+            if path == "/api/human-check" and headers.get(b"origin") == self.origin:
+                self.arrival()
         elif method == "POST" and (asked := next((row for row in WRITES if row[0].fullmatch(path)), None)):
             if headers.get(b"origin") != self.origin:
                 return await self.answer(scope, send, 403, "invalid_request")

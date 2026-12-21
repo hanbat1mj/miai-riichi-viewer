@@ -18,16 +18,19 @@
 
     python -m miai.riichi.majsoul_window PROFILE SOCKET
 
-Chrome runs the game in a profile of its own. A line {"game": id} on the local socket opens that game's link in it, and
-the record the game receives comes back as {"log": ..., "seat": ...} or {"error": code}. Nothing is added to the game or
-sent to its server. Its traffic is looked at only while a game is being opened, never while its owner signs in, and of
-it only the answer that holds the record is kept.
+Chrome runs the game in a profile of its own. A line {"game": id} on the local socket opens that game in it, and the
+record the game receives comes back as {"log": ..., "seat": ...} or {"error": code}. {"warm": true} opens the game ahead
+of a link. While it is open, a link is typed into the game's own box for links; otherwise the game is started with it.
+Unused for a while, the game is closed.
+
+Nothing is sent to the game's server but what the game itself sends. Its traffic is looked at only while a game is open
+for reading, never while its owner signs in, and of it only the names of the calls and the answer that holds the record.
 """
 
 from __future__ import annotations
 
 import base64
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 import itertools
 import json
 import logging
@@ -42,6 +45,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 from miai.riichi import majsoul
@@ -54,8 +58,10 @@ OPENING = 45  # seconds the game may take to load and open a record
 RECORD = ".lq.Lobby.fetchGameRecord"
 SPACING, READS_A_DAY = 5, 100
 RESTING = 600  # seconds without a try after the game opened no record: its owner may have to sign in again
-
-
+IDLE = 1800  # seconds without a visitor after which the game is closed
+# Where a person clicks, on the game's own 1600 by 900 picture.
+LOGS, OTHER_LOGS, LINK_BOX, CONFIRM, LEAVE = (1152, 848), (1422, 79), (800, 383), (800, 599), (1529, 61)
+LOGS_LISTED = ".lq.Lobby.fetchGameRecordListV2"
 GAME = re.compile(r"[0-9a-z]{6}(?:-[0-9a-z]{8})(?:-[0-9a-z]{4}){3}-[0-9a-z]{12}")
 
 
@@ -120,13 +126,15 @@ class Window:
     def __init__(self, chrome: Chrome, counted: Path, site: str = majsoul.SITE) -> None:
         self.chrome, self.counted, self.site = chrome, counted, site
         self.definitions, self.aside = majsoul.Definitions(), ThreadPoolExecutor(1)
-        self.aside.submit(self.definitions.current)  # a first look, so that no visitor waits for it
+        self.definition = self.aside.submit(self.definitions.current)  # a first look, so that no visitor waits for it
         self.reads: list[float] = json.loads(counted.read_text()) if counted.is_file() else []
-        self.rests_until = 0.0
-        self.go("")  # where its owner signs in
+        self.rests_until = self.used = 0.0
+        self.open = False  # the game runs, and its traffic is looked at
+        self.ready = False  # its box for links stands open and empty
+        self.replaying: str | None = None  # how the replay on screen was opened
+        self.asked: dict = {}
 
-    def go(self, query: str) -> None:
-        self.chrome("Page.navigate", self.chrome.page, url = f"{self.site}/{query}")
+    # What a visitor asks
 
     def read(self, link: majsoul.Link) -> tuple[dict, int | None]:
         now = time.time()
@@ -139,54 +147,184 @@ class Window:
             time.sleep(min(SPACING, max(0, self.reads[-1] + SPACING - now)))
         self.reads.append(time.time())
         self.counted.write_text(json.dumps(self.reads))
-        # The game takes seconds to start: its definition is checked meanwhile.
-        definition = self.aside.submit(self.definitions.current)
-        answer = self.watch(definition, f"?paipu={link.game}")
-        protocol = definition.result()
-        self.chrome("Page.navigate", self.chrome.page, url = "about:blank")  # nothing of the game stays open
-        return majsoul.convert(protocol, self.record(answer), link.account)
+        self.used = time.time()
+        answer = self.type_link(link.game) if self.ready else None
+        if answer is None:
+            answer = self.start(f"?paipu={link.game}")
+        if (answer["head"] or {}).get("uuid", link.game) != link.game:
+            raise PlayerError("log_fetch_failed", "The game opened another record.")
+        return majsoul.convert(self.definition.result(), self.record(answer), link.account)
 
-    def watch(self, definition: Future, query: str) -> dict:
-        """Open a link and wait for the record the game asks for."""
-        asked, seen = set(), []
-        while not self.chrome.events.empty():
-            self.chrome.events.get()
-        self.chrome("Network.enable", self.chrome.page, maxTotalBufferSize = 0)
-        try:
-            self.go(query)
-            until = time.monotonic() + OPENING
-            while (left := until - time.monotonic()) > 0:
-                try:
-                    name, event = self.chrome.events.get(timeout = left)
-                except queue.Empty:
-                    break
-                if name == "closed":
-                    raise ChromeLost("closed")
-                if name not in ("Network.webSocketFrameSent", "Network.webSocketFrameReceived") or event["response"]["opcode"] != 2:
-                    continue
-                protocol = definition.result(OPENING)
-                frame = base64.b64decode(event["response"]["payloadData"])
-                if len(frame) < 3:
-                    continue
-                key = event["requestId"], struct.unpack("<H", frame[1:3])[0]
-                if name.endswith("Sent") and frame[0] == 2:
-                    method = protocol.decode("Wrapper", frame[3:])["name"]
-                    seen.append(method)
-                    if method == RECORD:
-                        asked.add(key)
-                elif name.endswith("Received") and frame[0] == 3 and key in asked:
-                    return protocol.decode("ResGameRecord", protocol.decode("Wrapper", frame[3:])["data"])
-        finally:
-            if self.chrome.process.poll() is None:
-                self.chrome("Network.disable", self.chrome.page)
+    def warm(self) -> None:
+        """Somebody may ask soon."""
+        self.used = time.time()
+        if self.open or self.used < self.rests_until:
+            return
+        self.start("")
+        time.sleep(2)  # the lobby comes into view
+        self.to_the_box(from_lobby = True)
+
+    def settle(self) -> None:
+        """After an answer: back from the replay to the box for links, for whoever comes next."""
+        how, self.replaying = self.replaying, None
+        if how is None:
+            return
+        if self.until(15, lambda kind, what, _: kind == "told" and what == "paipu_loading_end"):
+            time.sleep(0.5)
+            self.click(LEAVE)
+            time.sleep(4)
+            self.to_the_box(from_lobby = how == "start")
+        else:
+            self.close()
+
+    def close_unused(self) -> None:
+        if self.open and time.time() - self.used > IDLE:
+            self.close()
+
+    # The game
+
+    def start(self, query: str) -> dict | None:
+        """Start the game: with a link, the record it opens; without, once it is signed in."""
+        self.ready, self.replaying = False, None
+        self.definition = self.aside.submit(self.definitions.current)  # checked while the game takes its seconds to start
+        if not self.open:
+            self.chrome("Network.enable", self.chrome.page, maxTotalBufferSize = 0)
+            self.open = True
+        self.forget()
+        self.chrome("Page.navigate", self.chrome.page, url = f"{self.site}/{query}")
+        seen: list[str] = []
+
+        def done(kind: str, what: str, data: bytes | None):
+            if kind == "asked":
+                seen.append(what)
+            if query:
+                return kind == "answered" and what == RECORD and self.definition.result().decode("ResGameRecord", data)
+            return kind == "told" and what == "login_loading_end"
+
+        answer = self.until(OPENING, done)
+        if answer:
+            self.replaying = "start" if query else None
+            return answer
+        # Its owner may have to sign in: the game stays on screen for that, and nobody looks.
+        self.chrome("Network.disable", self.chrome.page)
+        self.open = False
         self.rests_until = time.time() + RESTING
         # Method names only: they say how far the game came and hold nothing of the account's.
-        log.warning("The game asked for no record; it called %s", ", ".join(dict.fromkeys(seen)) or "nothing")
+        log.warning("The game came to no record; it called %s", ", ".join(dict.fromkeys(seen)) or "nothing")
         raise PlayerError("log_fetch_failed", "The game opened no record.")
+
+    def close(self) -> None:
+        self.ready, self.replaying = False, None
+        if self.open:
+            self.chrome("Network.disable", self.chrome.page)
+            self.open = False
+        self.chrome("Page.navigate", self.chrome.page, url = "about:blank")
+
+    def to_the_box(self, *, from_lobby: bool) -> None:
+        """Open the game's box for links. Whatever stands in the way, the game is closed and starts anew with the next link."""
+        self.forget()
+        if from_lobby:
+            self.click(LOGS)
+            if not self.until(5, lambda kind, what, _: kind == "asked" and what == LOGS_LISTED):
+                log.info("The game's list of logs did not open")
+                return self.close()
+            time.sleep(1.5)
+        self.click(OTHER_LOGS)
+        time.sleep(1)
+        self.click(LINK_BOX)
+        time.sleep(0.5)
+        self.ready = self.typed() == ""
+        if not self.ready:
+            log.info("The game's box for links did not open")
+            self.close()
+
+    def type_link(self, game: str) -> dict | None:
+        """The record of a link typed into the box, or None when the game did not take it."""
+        self.ready = False
+        self.forget()
+        link = f"{majsoul.SITE}/?paipu={game}"
+        if self.typed() != "":
+            return None
+        self.chrome("Input.insertText", self.chrome.page, text = link)
+        time.sleep(0.3)  # a few of the game's frames
+        if self.typed() != link:
+            return None
+        self.click(CONFIRM)
+        if not self.until(3, lambda kind, what, _: kind == "asked" and what == RECORD):
+            log.info("The game did not take a typed link")
+            return None
+        answer = self.until(15, lambda kind, what, data: kind == "answered" and what == RECORD
+                            and self.definition.result().decode("ResGameRecord", data))
+        self.replaying = "box" if answer else None
+        return answer or None
+
+    def typed(self) -> str | None:
+        """What the game's text field holds, None when none is being typed in."""
+        field = "(a => a && a.tagName === 'TEXTAREA' ? a.value : null)(document.activeElement)"
+        return self.look(field)
+
+    def look(self, expression: str):
+        return self.chrome("Runtime.evaluate", self.chrome.page, expression = expression, returnByValue = True)["result"].get("value")
+
+    def click(self, place: tuple[int, int]) -> None:
+        wide, high = self.look("[innerWidth, innerHeight]")
+        scale = min(wide / 1600, high / 900)  # the picture keeps its shape within the window
+        x, y = (wide - 1600 * scale) / 2 + place[0] * scale, (high - 900 * scale) / 2 + place[1] * scale
+        for kind, more in (("mouseMoved", {}), ("mousePressed", dict(button = "left", clickCount = 1)),
+                           ("mouseReleased", dict(button = "left", clickCount = 1))):
+            self.chrome("Input.dispatchMouseEvent", self.chrome.page, type = kind, x = x, y = y, **more)
+            time.sleep(0.05)
+
+    # What the game does
+
+    def forget(self) -> None:
+        self.asked.clear()
+        while not self.chrome.events.empty():
+            self.heard(*self.chrome.events.get())
+
+    def until(self, seconds: float, done):
+        """The first true answer of ``done`` to what the game does, None when the time is up."""
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            try:
+                heard = self.heard(*self.chrome.events.get(timeout = left))
+            except queue.Empty:
+                break
+            if heard is not None and (answer := done(*heard)):
+                return answer
+        return None
+
+    def heard(self, name: str, event: dict) -> tuple[str, str, bytes | None] | None:
+        """An event as ("asked", call), ("answered", call, its answer) or ("told", what the game reports of itself)."""
+        if name == "closed":
+            raise ChromeLost("closed")
+        if name == "Network.requestWillBeSent":
+            parts = urllib.parse.urlsplit(event["request"]["url"])
+            if "/logstores/" not in parts.path:
+                return None
+            try:
+                return "told", str(json.loads(urllib.parse.parse_qs(parts.query)["content"][0]).get("type")), None
+            except (KeyError, ValueError, AttributeError):
+                return None
+        if name not in ("Network.webSocketFrameSent", "Network.webSocketFrameReceived") or event["response"]["opcode"] != 2:
+            return None
+        frame = base64.b64decode(event["response"]["payloadData"])
+        if len(frame) < 3:
+            return None
+        key = event["requestId"], struct.unpack("<H", frame[1:3])[0]
+        protocol = self.definition.result(OPENING)
+        if name.endswith("Sent") and frame[0] == 2:
+            self.asked[key] = protocol.decode("Wrapper", frame[3:])["name"]
+            return "asked", self.asked[key], None
+        if name.endswith("Received") and frame[0] == 3 and key in self.asked:
+            call = self.asked.pop(key)
+            return "answered", call, protocol.decode("Wrapper", frame[3:])["data"] if call == RECORD else None
+        return None
 
     def record(self, answer: dict) -> dict:
         code = (answer["error"] or {}).get("code", 0)
         if code:
+            self.close()  # the game shows an error over its box
             log.warning("Mahjong Soul refused a record: %s", code)
             raise PlayerError("log_fetch_quota" if code == 540 else "log_not_found", "Mahjong Soul gave no record.")
         if not answer["data"] and answer.get("data_url"):
@@ -198,6 +336,8 @@ class Window:
 def answer(window: Window, line: bytes) -> dict:
     try:
         asked = json.loads(line)
+        if asked.get("warm"):
+            return dict(warm = True)
         if GAME.fullmatch(asked["game"]) is None:
             raise PlayerError("link_unrecognized", "That names no game.")
         log_, seat = window.read(majsoul.Link(asked["game"], asked.get("account")))
@@ -221,17 +361,34 @@ def serve(window: Window, path: Path) -> None:
         listener.bind(str(path))
         os.umask(old)
         listener.listen(8)
+        listener.settimeout(60)
         while True:
-            asker, _ = listener.accept()
-            with asker, asker.makefile("rwb") as stream:
-                told = answer(window, stream.readline())
-                lost = told.pop("lost", False)
-                try:
-                    stream.write(json.dumps(told).encode() + b"\n")
-                    stream.flush()
-                except OSError:
-                    pass
-            if lost:
+            try:
+                asker, _ = listener.accept()
+            except TimeoutError:
+                asker = None
+            told = {}
+            if asker is not None:
+                asker.settimeout(5)
+                with asker, asker.makefile("rwb") as stream:
+                    try:
+                        told = answer(window, stream.readline())
+                        stream.write(json.dumps({k: v for k, v in told.items() if k != "lost"}).encode() + b"\n")
+                        stream.flush()
+                    except OSError:
+                        pass
+            if told.get("lost"):
+                return
+            try:
+                if asker is None:
+                    window.close_unused()
+                elif told.get("warm"):
+                    window.warm()
+                else:
+                    window.settle()
+            except PlayerError:
+                pass  # told in the log
+            except ChromeLost:
                 return
 
 

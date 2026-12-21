@@ -9,6 +9,8 @@ import queue
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
+import urllib.parse
 
 import pytest
 
@@ -29,7 +31,7 @@ TYPES = dict(
     Wrapper = fields(name = "string", data = "bytes"),
     Error = fields(code = "uint32"),
     ResGameRecord = fields(error = "Error", head = "Head", data = "bytes"),
-    Head = fields(config = "Config", accounts = "*Account", result = "End"),
+    Head = fields(uuid = "string", config = "Config", accounts = "*Account", result = "End"),
     Account = fields(account_id = "uint32", seat = "uint32", nickname = "string"),
     End = fields(players = "*Player"), Player = fields(seat = "uint32"),
     Config = fields(mode = "Mode", meta = "Meta"), Meta = fields(mode_id = "uint32"),
@@ -54,7 +56,7 @@ def wrapped(name, **values):
 
 
 def raw(*records, **detail):
-    head = dict(config = dict(mode = dict(mode = 1, detail_rule = detail), meta = dict(mode_id = 0 if detail else 8)),
+    head = dict(uuid = GAME, config = dict(mode = dict(mode = 1, detail_rule = detail), meta = dict(mode_id = 0 if detail else 8)),
                 accounts = [dict(account_id = 100 + seat, seat = seat, nickname = "東南西北"[seat]) for seat in (2, 0, 1, 3)],
                 result = dict(players = [dict(seat = seat) for seat in range(4)]))
     data = wrapped("GameDetailRecords", actions = [dict(result = record) for record in records])
@@ -111,12 +113,13 @@ def test_links():
 
 
 class Game:
-    """Stands in for Chrome: the game asks for the record of the link it is sent to, or for nothing."""
+    """Stands in for Chrome and the game in it. ``record``: what it receives for a link, None when nobody is signed in."""
 
     page = "page"
 
     def __init__(self, record):
         self.record, self.events, self.process, self.calls = record, queue.Queue(), self, []
+        self.field, self.blocked, self.started = None, False, []
 
     def poll(self):
         return None
@@ -124,13 +127,44 @@ class Game:
     def frame(self, name, data, request = "1"):
         self.events.put((f"Network.webSocketFrame{name}", dict(requestId = request, response = dict(opcode = 2, payloadData = base64.b64encode(data).decode()))))
 
+    def call(self, name):
+        self.frame("Sent", b"\x02\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = ".lq.Lobby." + name, data = b"")))
+
+    def tell(self, what):
+        content = urllib.parse.quote(json.dumps(dict(type = what)))
+        self.events.put(("Network.requestWillBeSent", dict(request = dict(url = f"https://log.example/logstores/client/track?content={content}"))))
+
+    def replay(self):
+        self.call("fetchGameRecord")
+        self.frame("Received", b"\x03\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = "", data = b"other")), "2")
+        self.frame("Received", b"\x01notice")
+        self.frame("Received", b"\x03\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = "", data = self.record)))
+        self.tell("paipu_loading_end")
+
+    def click(self, place):
+        if self.blocked:
+            return
+        if place == majsoul_window.LOGS:
+            self.call("fetchGameRecordListV2")
+        elif place == majsoul_window.LINK_BOX:
+            self.field = ""
+        elif place == majsoul_window.CONFIRM and self.field == f"{majsoul.SITE}/?paipu={GAME}":
+            self.field = None
+            self.replay()
+
     def __call__(self, method, session = None, **params):
         self.calls.append(method)
-        if "paipu=" in params.get("url", "") and self.record is not None:
-            self.frame("Sent", b"\x02\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = ".lq.Lobby.fetchGameRecord", data = b"")))
-            self.frame("Received", b"\x03\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = "", data = b"other")), "2")
-            self.frame("Received", b"\x01notice")
-            self.frame("Received", b"\x03\x05\x00" + PROTOCOL.encode("Wrapper", dict(name = "", data = self.record)))
+        if method == "Page.navigate":
+            self.started.append(params["url"])
+            self.field = None
+            if self.record is not None and params["url"].startswith(majsoul.SITE):
+                self.replay() if "paipu=" in params["url"] else self.tell("login_loading_end")
+        elif method == "Input.dispatchMouseEvent" and params["type"] == "mousePressed":
+            self.click((params["x"], params["y"]))
+        elif method == "Input.insertText":
+            self.field += params["text"]
+        elif method == "Runtime.evaluate":
+            return dict(result = dict(value = [1600, 900] if "innerWidth" in params["expression"] else self.field))
         return {}
 
 
@@ -140,11 +174,60 @@ DRAWN = [START, wrapped("RecordDiscardTile", seat = 0, tile = "9s"), wrapped("Re
 
 @pytest.fixture
 def window(tmp_path, monkeypatch):
-    monkeypatch.setattr(majsoul_window, "SPACING", 0)
+    monkeypatch.setattr(majsoul_window, "time", SimpleNamespace(time = time.time, monotonic = time.monotonic, sleep = lambda seconds: None))
     monkeypatch.setattr(majsoul_window, "OPENING", 0.2)
     monkeypatch.setattr(majsoul.Definitions, "current", lambda self: PROTOCOL)
     record = PROTOCOL.encode("ResGameRecord", raw(*DRAWN))
     return majsoul_window.Window(Game(record), tmp_path / "reads.json")
+
+
+START_LINK, LOBBY, BLANK = f"{majsoul.SITE}/?paipu={GAME}", f"{majsoul.SITE}/", "about:blank"
+
+
+def test_an_open_game_takes_links_without_starting_again(window):
+    window.warm()
+    assert window.ready and window.chrome.started == [LOBBY]
+    for _ in range(2):
+        log, seat = window.read(Link(GAME, 102))
+        assert seat == 2 and len(log["log"]) == 1
+        window.settle()
+        assert window.ready
+    window.warm()  # open already
+    assert window.chrome.started == [LOBBY]
+    window.used = 0.0
+    window.close_unused()
+    assert window.chrome.started == [LOBBY, BLANK] and not window.open
+    window.read(Link(GAME, None))
+    window.settle()
+    assert window.ready and window.chrome.started[2:] == [START_LINK]
+
+
+def test_a_game_that_takes_no_clicks_is_started_with_the_link(window):
+    window.warm()
+    window.chrome.blocked = True  # something came up over the box
+    assert window.read(Link(GAME, None))[0]["log"]
+    assert window.chrome.started == [LOBBY, START_LINK]
+    window.settle()
+    assert not window.open and window.chrome.started[-1] == BLANK
+
+
+def test_a_refused_record_closes_the_game(window):
+    window.warm()
+    window.chrome.record = PROTOCOL.encode("ResGameRecord", dict(error = dict(code = 1203)))
+    with pytest.raises(PlayerError) as refused:
+        window.read(Link(GAME, None))
+    window.settle()
+    assert refused.value.code == "log_not_found" and window.chrome.started[-1] == BLANK
+
+
+def test_a_lost_sign_in_leaves_the_game_to_its_owner(window):
+    window.chrome.record = None
+    with pytest.raises(PlayerError):
+        window.warm()
+    assert window.chrome.started == [LOBBY] and window.chrome.calls[-1] == "Network.disable"
+    window.warm()  # resting
+    window.close_unused()
+    assert window.chrome.started == [LOBBY]
 
 
 def test_the_server_is_answered_by_the_window(window, monkeypatch):
@@ -156,8 +239,7 @@ def test_the_server_is_answered_by_the_window(window, monkeypatch):
         reader = Reader(path)
         log, seat = reader.read(Link(GAME, 101))
         assert seat == 1 and log["log"][0][16][0] == "和了"
-        assert window.chrome.calls[-1] == "Page.navigate"  # away from the game
-        window.chrome.record = None
+        window.chrome.record, window.chrome.blocked = None, True
         for _ in range(2):  # the second time the window rests
             with pytest.raises(PlayerError) as refused:
                 reader.read(Link(GAME, None))

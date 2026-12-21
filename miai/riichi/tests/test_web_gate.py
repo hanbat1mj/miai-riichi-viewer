@@ -131,3 +131,14 @@ def test_sockets_are_counted_per_visitor():
         return closed
 
     assert asyncio.run(run()) == [1008, 1008]
+
+
+def test_only_the_page_itself_announces_a_visitor():
+    app, _ = recording()
+    arrived = []
+    gate = Gate(app, origin = ORIGIN, arrival = lambda: arrived.append(1))
+    ask(gate, "GET", "/api/human-check", {"origin": "https://other.example"})
+    ask(gate, "GET", f"/api/reviews/{REVIEW}", {"origin": ORIGIN})
+    assert not arrived
+    ask(gate, "GET", "/api/human-check", {"origin": ORIGIN})
+    assert arrived
