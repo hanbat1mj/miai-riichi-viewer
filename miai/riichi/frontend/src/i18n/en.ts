@@ -351,7 +351,7 @@ export const en = {
   honba: (n: number) => ` · ${n} honba`,
   wonByRon: (winner: string, from: string) => `${winner} ron; ${from} dealt in`,
   wonByTsumo: (winner: string) => `${winner} tsumo`,
-  rate: (part: number, whole: number) => percent(whole ? part / whole : 0),
+  rate: (part: number, whole: number) => part === 0 ? '0%' : percent(part / whole),
 
   // The end of a hand and of the game
   dealtIn: (name: string) => `from ${name}`,
@@ -436,9 +436,9 @@ export const en = {
   timelineGame: 'Game',
   timelineTurn: (n: number) => `turn ${n}`,
   marksHelp: 'What the marks mean',
-  marksDoubtful: 'Not Miai’s pick, but one it gives 1% or more',
-  marksBad: 'A move Miai gives under 1%',
-  marksBigBad: 'A blunder that gives up 1 pt or more',
+  marksDoubtful: (line: number | null) => line === null ? 'Not Miai’s pick, but one it gives 1% or more' : `Not Miai’s pick, but gives up under ${line} pt`,
+  marksBad: (line: number | null) => line === null ? 'A move Miai gives under 1%' : `A move that gives up ${line} pt or more`,
+  marksBigBad: 'A move that gives up 1 pt or more',
   navPrevStep: '◀ Step',
   navNextStep: 'Step ▶',
   closeScoreboard: 'Close the hands',

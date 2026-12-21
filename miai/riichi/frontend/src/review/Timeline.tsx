@@ -18,7 +18,7 @@ import React from 'react';
 import { useStrings } from '@miai/ui';
 import { strings } from '../i18n';
 import type { Replay } from '../board/replay';
-import { faultOf, lossText, REWARD_UNIT } from './review';
+import { badLossOf, faultOf, lossText, REWARD_UNIT } from './review';
 import type { Fault, Review, ReviewDecision } from './review';
 
 const WIND_INDEX: Record<string, number> = { E: 0, S: 1, W: 2, N: 3 };
@@ -54,6 +54,7 @@ export function Timeline(props: {
   const helpId = React.useId();
   const { review, view, byStep, step } = props;
   const names: Record<Fault, string> = { doubtful: t.doubtfulMove, bad: t.badMove, big: t.bigBadMove };
+  const badLoss = React.useMemo(() => badLossOf(review), [review]);
   const [scope, setScope] = useScope();
   const state = view.steps[step];
   const ended = state.kind === 'summary' || state.kind === 'final';
@@ -178,7 +179,7 @@ export function Timeline(props: {
           ?
           <span className="nav-help-tip" role="tooltip" id={helpId}>
             {FAULTS.map((fault, i) => (
-              <span className="nav-help-row" key={fault}><b>{names[fault]}</b><span>{[t.marksDoubtful, t.marksBad, t.marksBigBad][i]}</span></span>))}
+              <span className="nav-help-row" key={fault}><b>{names[fault]}</b><span>{[t.marksDoubtful(badLoss), t.marksBad(badLoss), t.marksBigBad][i]}</span></span>))}
           </span>
         </span>
       </div>

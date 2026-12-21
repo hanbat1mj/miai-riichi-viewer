@@ -271,11 +271,33 @@ export function lossesOf(review: Review): { mean: number; bad: number } | null {
   return { mean: judged === 0 ? 0 : -all / judged / REWARD_UNIT, bad: -bad / REWARD_UNIT };
 }
 
-/** A bad move that also gives up at least this much against Miai's pick, in pt, is a big one. */
+/** A bad move gives up at least this part of the way from the first place's bonus to the last's. NAGA's line for a bad
+ *  move since December 2026: 0.6 pt where the places are 225 pt apart (+90, +45, 0, -135). */
+const BAD_LOSS_SHARE = 0.6 / 225;
+
+/** What a move of this review gives up, in pt, to be a bad one; null where the review does not say what its places are
+ *  worth or what a move gives up, and a bad move is one under Miai's 1%. */
+export function badLossOf(review: Review): number | null {
+  const { place_points: places, points_per_pt: perPt } = review;
+  if (perPt === null || places.length === 0 || review.decisions.some(d => d.options.some(o => o.reward === null))) return null;
+  // In whole hundredths, as the worths are.
+  return Math.round((Math.max(...places) - Math.min(...places)) / perPt * BAD_LOSS_SHARE * REWARD_UNIT) / REWARD_UNIT;
+}
+
+/** The review with its bad moves told by what they give up instead of by their chance. */
+export function gradedByLoss(review: Review): Review {
+  const line = badLossOf(review);
+  if (line === null) return review;
+  const decisions = review.decisions.map(d => d.played === null || d.matched === null ? d
+    : { ...d, bad: !d.matched && (d.options[0].reward! - d.options[d.played].reward!) / REWARD_UNIT >= line });
+  return { ...review, decisions, summary: { ...review.summary, bad: decisions.filter(d => d.bad).length } };
+}
+
+/** A bad move that gives up at least this much against Miai's pick, in pt, is a big one. */
 const BIG_BLUNDER_LOSS = 1.0;
 
-/** How a judged decision went wrong: `doubtful` is not Miai's pick but a move it gives a real chance, `bad` one under
- *  Miai's 1%, `big` a bad one that also gave up BIG_BLUNDER_LOSS. Null for Miai's own move and for one not judged. */
+/** How a judged decision went wrong: `doubtful` is not Miai's pick but gives up little, `bad` gives up `badLossOf` or
+ *  more, `big` BIG_BLUNDER_LOSS or more. Null for Miai's own move and for one not judged. */
 export type Fault = 'doubtful' | 'bad' | 'big';
 
 export function faultOf(d: ReviewDecision): Fault | null {

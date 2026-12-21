@@ -32,7 +32,7 @@ import { gameChange } from '../board/replay';
 import type { HandSummary } from '../board/replay';
 import { Fit } from '../Fit';
 import { WEB } from '../web/edition';
-import { closeness, faultOf, lossesOf, luckOf, modeName, policyOnly, REWARD_UNIT, signedPt } from './review';
+import { closeness, faultOf, gradedByLoss, lossesOf, luckOf, modeName, policyOnly, REWARD_UNIT, signedPt } from './review';
 import type { Belief } from './review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
 import { placeNames, tableNames } from '../board/live';
@@ -188,13 +188,14 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const { shown: displayed, preview } = useModelPreview(props.models);
   const { seating, current: shown } = displayed!;
   const external = shown.external;
-  const read = React.useMemo(() => readReview(shown.review), [shown.review]);
+  const graded = React.useMemo(() => gradedByLoss(shown.review), [shown.review]);
+  const read = React.useMemo(() => readReview(graded), [graded]);
   const { view, byStep } = read;
   const { steps, hands, stepAt } = view;
   const [namesShown, changeNames] = useNamesShown();
-  const review = React.useMemo(() => ({ ...shown.review,
+  const review = React.useMemo(() => ({ ...graded,
     names: namesShown ? tableNames(steps[0], seating.names, seating.seat, seating.miai_seats, t)
-      : placeNames(steps[0], seating.names.length, seating.seat, t) }), [shown.review, steps, seating, namesShown, t]);
+      : placeNames(steps[0], seating.names.length, seating.seat, t) }), [graded, steps, seating, namesShown, t]);
   const viewer = review.seat;
   // Walk in replay order so a dealer's opening decision can only be a stop once.
   const { handStarts, turnStops, differStops, doubtfulStops, badStops } = React.useMemo(() => {
