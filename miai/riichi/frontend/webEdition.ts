@@ -20,7 +20,7 @@ import path from 'node:path';
 import type { HtmlTagDescriptor, Plugin } from 'vite';
 
 const TITLE = '리치 마작 AI 복기 · Miai';
-const DESCRIPTION = '천봉·마작일번가 패보를 붙여넣으면 Miai가 실수, 악수율, 별점, 운과 실력을 알려줍니다.';
+const DESCRIPTION = '작혼·천봉·마작일번가 패보를 붙여넣으면 Miai가 실수, 악수율, 별점, 운과 실력을 알려줍니다.';
 const ANALYTICS = 'https://static.cloudflareinsights.com';
 
 /** What only the public web edition's build does: the head search engines and link previews read, the page for an
@@ -29,7 +29,7 @@ export function webEdition(site: Record<string, string>): Plugin {
   const { VITE_SITE_ORIGIN: origin, VITE_API_ORIGIN: api, VITE_ANALYTICS_TOKEN: token } = site;
   let out = '';
   const meta = (key: 'name' | 'property', name: string, content: string): HtmlTagDescriptor => (
-    { tag: 'meta', attrs: { [key]: name, content }, injectTo: 'head' });
+    { tag: 'meta', attrs: { [key]: name, content }, injectTo: 'head-prepend' });
   return {
     name: 'miai-web-edition',
     configResolved(config) { out = path.resolve(config.root, config.build.outDir); },
@@ -56,8 +56,13 @@ export function webEdition(site: Record<string, string>): Plugin {
           meta('property', 'og:image', `${origin}/og.png`),
           meta('property', 'og:image:width', '1200'),
           meta('property', 'og:image:height', '630'),
+          meta('property', 'og:image:type', 'image/png'),
+          meta('property', 'og:site_name', 'miai.gmsin.dev'),
           meta('property', 'og:locale', 'ko_KR'),
           meta('name', 'twitter:card', 'summary_large_image'),
+          meta('name', 'twitter:title', TITLE),
+          meta('name', 'twitter:description', DESCRIPTION),
+          meta('name', 'twitter:image', `${origin}/og.png`),
           { tag: 'script', attrs: { type: 'application/ld+json' }, children: JSON.stringify(about), injectTo: 'head' },
           ...(token ? [{ tag: 'script', attrs: { defer: true, src: `${ANALYTICS}/beacon.min.js`, 'data-cf-beacon': JSON.stringify({ token }) },
             injectTo: 'body' as const }] : []),
