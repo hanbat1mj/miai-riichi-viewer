@@ -183,6 +183,7 @@ const YAKU: Readonly<Record<string, readonly [string, string, string, string, st
   混一色: ['混一色', '混一色', '混一色', 'Honitsu', '혼일색'],
   清一色: ['清一色', '清一色', '清一色', 'Chinitsu', '청일색'],
   人和: ['人和', '人和', '人和', 'Renhou', '인화'],
+  八連荘: ['八連荘', '八连庄', '八連莊', 'Paarenchan', '팔연장'],
   天和: ['天和', '天和', '天和', 'Tenhou', '천화'],
   地和: ['地和', '地和', '地和', 'Chiihou', '지화'],
   大三元: ['大三元', '大三元', '大三元', 'Daisangen', '대삼원'],
@@ -201,6 +202,7 @@ const YAKU: Readonly<Record<string, readonly [string, string, string, string, st
   ドラ: ['ドラ', '宝牌', '寶牌', 'Dora', '도라'],
   裏ドラ: ['裏ドラ', '里宝牌', '裏寶牌', 'Ura dora', '뒷도라'],
   赤ドラ: ['赤ドラ', '红宝牌', '紅寶牌', 'Red fives', '아카도라'],
+  抜きドラ: ['抜きドラ', '拔北宝牌', '拔北寶牌', 'Kita dora', '북빼기 도라'],
   流し満貫: ['流し満貫', '流局满贯', '流局滿貫', 'Nagashi mangan', '유국만관'],
   // A seat or round wind that a log names without its wind (役牌:場風牌, 场风牌).
   場風牌: ['場風牌', '场风牌', '場風牌', 'Round wind', '장풍패'],
@@ -211,6 +213,7 @@ const YAKU: Readonly<Record<string, readonly [string, string, string, string, st
  * and Tenhou's short ones (発, 白). Each row's own names in the five languages are found too. */
 const ALIASES: Readonly<Record<string, string>> = {
   表宝牌: 'ドラ', 宝牌: 'ドラ', 赤宝牌: '赤ドラ', 红宝牌: '赤ドラ', 裏宝牌: '裏ドラ', 里宝牌: '裏ドラ',
+  北ドラ: '抜きドラ', 北抜きドラ: '抜きドラ', 北宝牌: '抜きドラ',
   役牌場風牌: '場風牌', 役牌自風牌: '自風牌', 场风牌: '場風牌', 自风牌: '自風牌', 役牌场风牌: '場風牌', 役牌自风牌: '自風牌',
   白: '役牌白', 發: '役牌發', 発: '役牌發', 中: '役牌中', 役牌発: '役牌發', 役牌发: '役牌發',
   一杯口: '一盃口', 二杯口: '二盃口', 対对和: '対々和', 对对和: '対々和', 対対和: '対々和', Chantai: '混全帯幺九',
