@@ -1258,7 +1258,8 @@ button.center-meta:hover .left { color: var(--text); }
 .page-home:has(.web-original) .riichi-home-heading { margin-bottom: 8px; }
 .web-original { margin: 0 0 20px; }
 .web-original a, .web-about a { color: var(--link); }
-.web-about { line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
+.web-about { line-height: 1.6; overflow-wrap: anywhere; }
+.web-about:lang(ko) { word-break: keep-all; }
 .web-about p, .web-about h2 { margin: 0; }
 .web-about h2 { margin-top: 12px; font-size: var(--type-heading-size); font-weight: var(--type-heading-weight); }
 .web-home { color: inherit; text-decoration: none; }
