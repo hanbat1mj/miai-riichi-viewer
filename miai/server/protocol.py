@@ -27,20 +27,19 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
+from miai.server import CONTRACT_OWNERS, GAMES
 from miai.server.errors import error_envelope
+from miai.server.revision import ROOT
 from miai.server.wire import ErrorEnvelope
 
 if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-MIAI_ROOT = Path(__file__).resolve().parents[1]
-GAMES: tuple[str, ...] = ("bridge", "doudizhu", "guandan", "riichi")
-# Who keeps a contract: the four games, and the health watcher whose answer the pages read too.
-CONTRACT_OWNERS: tuple[str, ...] = (*GAMES, "watch")
+MIAI_ROOT = ROOT / "miai"
 
 
 def contract_path(owner: str) -> Path:
-    """The committed contract of a game (or of the health watcher)."""
+    """The committed contract of a registered owner."""
     if owner not in CONTRACT_OWNERS:
         raise ValueError(f"Unknown contract owner {owner!r}.")
     return MIAI_ROOT / owner / "contract.json"

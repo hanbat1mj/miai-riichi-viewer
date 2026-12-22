@@ -14,4 +14,4 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Shared request records, nonblocking transport and the single durable writer."""
+"""Local request diagnostics and Action API history."""

@@ -14,15 +14,15 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Strict wire schemas for infoset-driven seat workers."""
+"""Table resumes and seat refusals."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
-from miai.server.broker.messages import Body, KindSchema, NO_SOURCE, Schemas
+from miai.server.broker.schemas import Body
 
 
 class Resume(Body):
@@ -31,62 +31,6 @@ class Resume(Body):
     lane: Literal["drive", "mimic", "policy", "clock"]
     hand: str
     decision: str
-
-
-class InfosetSeatInput(Body):
-    infoset: str = Field(min_length = 1)
-
-
-class InfosetSeatClose(Body):
-    pass
-
-
-_INFOSET_SEAT_OPERATION_ARGS = {
-    "start": InfosetSeatInput,
-    "decide": InfosetSeatInput,
-    "close": InfosetSeatClose,
-}
-
-
-class InfosetSeatOperation(Body):
-    op: Literal["start", "decide", "close"]
-    args: InfosetSeatInput | InfosetSeatClose
-    remaining_ms: int | None
-
-    @model_validator(mode = "before")
-    @classmethod
-    def parse_args_for_operation(cls, data):
-        if isinstance(data, dict):
-            expected = _INFOSET_SEAT_OPERATION_ARGS.get(data.get("op"))
-            raw_args = data.get("args")
-            if expected is not None and isinstance(raw_args, dict):
-                if expected is InfosetSeatClose and raw_args:
-                    raise ValueError("The seat close operation takes no arguments.")
-                return {**data, "args": expected.model_validate(raw_args)}
-        return data
-
-    @model_validator(mode = "after")
-    def operation_matches_arguments(self):
-        expected = _INFOSET_SEAT_OPERATION_ARGS[self.op]
-        if type(self.args) is not expected:
-            raise ValueError("The seat operation must match its strict argument schema.")
-        return self
-
-
-class InfosetSeatCall(InfosetSeatOperation):
-    seat_id: str = Field(pattern = "^[0-9a-f]{32}$")
-    request_id: str = Field(pattern = "^[0-9a-f]{32}$")
-    origin: Literal["external", "internal"]
-
-
-class InfosetSeatAction(Body):
-    action: str = Field(min_length = 1)
-
-
-class InfosetSeatAnswer(Body):
-    request_id: str = Field(pattern = "^[0-9a-f]{32}$")
-    action: InfosetSeatAction | None
-    timed_out: bool
 
 
 class SeatCapacityRefusal(Body):
@@ -105,8 +49,3 @@ class SeatStaleRefusal(Body):
 class SeatInputRefusal(Body):
     refusal: Literal["input"]
     reason: str = Field(min_length = 1)
-
-
-def infoset_seat_schemas(kind: str) -> Schemas:
-    """Declare one seat kind."""
-    return Schemas({kind: KindSchema(InfosetSeatCall, "seat", NO_SOURCE)})

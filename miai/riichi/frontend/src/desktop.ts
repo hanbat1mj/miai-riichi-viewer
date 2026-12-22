@@ -40,16 +40,11 @@ export type BotSlot = { protocol: 'integrated' } | { protocol: 'mikiri'; model: 
  *  its own), with what it can do. Each analysis and each table picks from the list. */
 export type Comparison = { label: string; mode: BotMode; slot: BotSlot; roles: ModelRole[] };
 
-/** What an update is for: the app itself, or the models alone. */
-export type UpdateKind = 'app' | 'models';
-/** The app's updates: whether it checks and downloads on its own (off unless turned on; models never do), where the
- *  current check or download stands, and the offered version (never the installed one; empty while checking). `ready`
- *  is downloaded and applies when the app exits; `unavailable` is a build that cannot update (development). With both
- *  offered, the app comes first. */
+/** Opening Settings checks for updates. Downloads are manual unless enabled. The application and its bundled models install
+ *  together on exit once the download is ready. */
 export type UpdateState = {
   automatic: boolean;
   status: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed' | 'unavailable';
-  kind: UpdateKind;
   version: string;
   percent: number;
 };
@@ -62,15 +57,16 @@ export interface DesktopBridge {
     toggleMaximize: () => void;
     onMaximized: (listener: (maximized: boolean) => void) => () => void;
   };
-  updates: () => Promise<UpdateState>;
   autoUpdate: (enabled: boolean) => Promise<UpdateState>;
   checkUpdates: () => Promise<UpdateState>;
-  downloadUpdate: (kind: UpdateKind) => Promise<UpdateState>;
+  downloadUpdate: () => Promise<UpdateState>;
   /** Every change of the state above as it happens; returns the unsubscribe. */
   onUpdates: (listener: (state: UpdateState) => void) => () => void;
   tenhouSounds: (source: { kind: 'link'; value: string } | { kind: 'file'; value: string; name: string }) => Promise<{
     name: string; audio: { name: string; bytes: ArrayBuffer }[]; variants: Partial<Record<SoundAction, number>>[];
   }>;
+  /** Scope one loopback fetch to this window, including cancellation while it waits for a response. */
+  openRead: () => Promise<{ id: string; close: (received: boolean) => void }>;
   /** The library's games, newest first. */
   library: () => Promise<LibraryEntry[]>;
   importGames: () => Promise<LibraryImport | null>;

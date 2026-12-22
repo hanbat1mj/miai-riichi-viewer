@@ -15,11 +15,13 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 import { navigate } from '@miai/ui';
+import { useLocalCheck } from './localCheck';
+import Home from './pages/Home';
 import { createViewerApp } from './ViewerApp';
 import { WEB } from './web/edition';
 import { About } from './web/Web';
 
-// The web edition's own page, before the shared ones.
+// The web edition's own page, before the shared ones. Its server asks for no check, as the desktop's does not.
 export default createViewerApp(WEB ? [
   { pattern: '/about', path: /^\/about\/?$/, lazy: false, page: () => <About navigate={navigate} /> },
-] : []);
+] : [], { Home, useRequestCheck: useLocalCheck });

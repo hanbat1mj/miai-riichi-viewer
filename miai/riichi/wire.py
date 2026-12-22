@@ -16,8 +16,7 @@
 # Reserved.
 """What crosses the page boundary in Riichi: its declarations over the shared ones of ``miai.server.wire``.
 
-The HTTP process serves tables and their socket, analysis, editor checks, imported games, Tenhou
-dispatches, evaluations and service statistics. The contract records each route's declared response.
+Each host derives its contract from the routes it mounts and the shared table socket.
 
 A review is served as ``review_store.shown`` makes it from the stored FORMAT 4 payload: the store's fields as kept, its
 chances and classes at the precision the page draws them, its agreement and its mode's place points.
@@ -27,26 +26,21 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, NotRequired, Optional, Required, TypedDict, Union
 
-from pydantic import BaseModel, Field, StrictInt, TypeAdapter, model_validator, with_config
+from pydantic import BaseModel, Field, StrictInt, TypeAdapter, with_config
 
 from miai.riichi.messages import MAX_POSITION_EVENTS, REVIEW_MODES, BotMode, BranchBelief, ReviewMode, RoomMode
-from miai.server.errors import PlayerErrorCode
 from miai.server.wire import (
     FORBID,
     Action,
-    ActionTraffic,
     Hello,
-    MeanCi,
     Ping,
     Pong,
     RoomAnswer,
     RoomMessage,
-    ServerSnapshot,
     SocketRefusal,
     StateMessage,
 )
 
-TENHOU_ROOM_PATTERN = r"^[1-7][0-9]{3}$"  # Tenhou's permanent private rooms, L1000 to L7999
 REVIEW_ID_PATTERN = r"^[0-9a-f]{20}$"
 
 
@@ -56,9 +50,6 @@ REVIEW_ID_PATTERN = r"^[0-9a-f]{20}$"
 type TenhouLog = dict[str, Any]
 # A hand's result entry as a tenhou.net/6 log states it: its head (a win's or a draw's name), then its figures.
 type ResultEntry = list[Any]
-# What the health watcher reads as the page's functions, and the page a report names (a path of the site).
-type ReportFunction = Literal["analysis", "majsoul", "tenhou", "tables", "api", "bots"]
-REPORT_PAGE_PATTERN = r"^/[A-Za-z0-9/_-]{0,63}$"
 
 
 @with_config(FORBID)
@@ -301,14 +292,6 @@ class SeatRequest(BaseModel):
     player_token: str
 
 
-class ReportRequest(BaseModel):
-    """One click on the page's report button: the function, the page and the last refusal."""
-
-    function: ReportFunction
-    page: str = Field(pattern = REPORT_PAGE_PATTERN)
-    code: Optional[PlayerErrorCode]
-
-
 class BranchRequest(BaseModel):
     """The number of events shown at a review frame and how to draw from the wall after it."""
 
@@ -355,29 +338,12 @@ class EditRequest(BaseModel):
     focus: int = Field(ge = 0)
 
 
-class DispatchRequest(BaseModel):
-    players: Literal[3, 4]
-    room: str = Field(pattern = TENHOU_ROOM_PATTERN)
-    east: bool
-    count: int = Field(ge = 1, le = 3)
-    style: ReviewMode
-    speed: Literal["fast", "normal", "slow"]  # how the worker paces Miai's answers (miai/riichi/tenhou_pace.py, Pace)
-
-    @model_validator(mode = "after")
-    def match_table(self) -> DispatchRequest:
-        if self.count >= self.players:
-            raise ValueError("A dispatch must leave a seat for the player.")
-        if self.style not in REVIEW_MODES[self.players]:
-            raise ValueError("The dispatch style must match the table size.")
-        return self
-
-
 # ---- answers ----------------------------------------------------------------------
 
 
 @with_config(FORBID)
 class HumanCheck(TypedDict):
-    """The site's Turnstile key and the services available to the page."""
+    """The key of the host's request check, when it has one, and the services available to the page."""
 
     site_key: str | None
     majsoul_links: bool
@@ -419,440 +385,6 @@ class CheckedEdit(TypedDict):
     """An edited stream the tracker can follow (no conflict), or where it cannot."""
 
     conflict: EditConflict | None
-
-
-@with_config(FORBID)
-class DispatchJoining(TypedDict):
-    id: str
-    state: Literal["joining"]
-
-
-@with_config(FORBID)
-class DispatchWaiting(TypedDict):
-    id: str
-    state: Literal["waiting"]
-    # When an unfilled room is left, in epoch milliseconds.
-    leaves_at: int
-
-
-@with_config(FORBID)
-class DispatchPlaying(TypedDict):
-    id: str
-    state: Literal["playing"]
-
-
-@with_config(FORBID)
-class DispatchedGame(TypedDict):
-    log_id: str
-    # The seat that was not Miai's; none when more than one was not.
-    seat: int | None
-
-
-@with_config(FORBID)
-class DispatchFinished(TypedDict):
-    id: str
-    state: Literal["finished"]
-    games: list[DispatchedGame]
-
-
-@with_config(FORBID)
-class DispatchUnfilled(TypedDict):
-    id: str
-    state: Literal["unfilled"]
-
-
-@with_config(FORBID)
-class DispatchFailed(TypedDict):
-    id: str
-    state: Literal["failed"]
-
-
-# Miai sent into a Tenhou private room: where it stands.
-type Dispatch = Annotated[Union[DispatchJoining, DispatchWaiting, DispatchPlaying, DispatchFinished, DispatchUnfilled,
-                                DispatchFailed], Field(discriminator = "state")]
-
-
-# ---- evaluations ------------------------------------------------------------------
-
-
-@with_config(FORBID)
-class EvaluationSide(TypedDict):
-    key: str
-    name: str
-    style: str | None
-    version: str | None
-
-
-@with_config(FORBID)
-class EvaluationRow(TypedDict):
-    """Two sides' ratio of group totals, each with its standard error."""
-
-    label: str
-    kind: Literal["rate", "points", "number", "place"]
-    left: float | None
-    right: float | None
-    left_error: float | None
-    right_error: float | None
-
-
-@with_config(FORBID)
-class EvaluationSection(TypedDict):
-    title: str
-    rows: list[EvaluationRow]
-
-
-@with_config(FORBID)
-class EvaluationSpread(TypedDict):
-    group_sd: float
-    independent_sd: float
-    variance_ratio: float
-
-
-@with_config(FORBID)
-class EvaluationScoring(TypedDict):
-    key: str
-    points: list[float]
-    edge: MeanCi
-    lone: list[MeanCi]
-    spread: EvaluationSpread | None
-
-
-@with_config(FORBID)
-class EvaluationFaults(TypedDict):
-    illegal_replies: int
-    rejected_events: int
-    rule_divergences: int
-    unscored_wins: int
-
-
-@with_config(FORBID)
-class EvaluationSample(TypedDict):
-    groups: int
-    planned: int
-    hanchans: int
-    waiting: int
-    hands: int
-
-
-@with_config(FORBID)
-class EvaluationSampleGame(TypedDict):
-    """One sample hanchan from the evaluation: its id in the log store (its tenhou.net/6 log at ``/log/<id>``) and its
-    pre-computed lone-seat review."""
-
-    group: int
-    lone: str
-    seat: int
-    scores: list[int]
-    log_id: str
-    review_id: str | None
-
-
-@with_config(FORBID)
-class Evaluation(TypedDict):
-    """A duplicate evaluation of Miai against another bot, as ``server/evaluation.py`` writes it."""
-
-    key: str
-    title: str
-    status: str
-    started: str
-    sides: list[EvaluationSide]
-    points: list[float]
-    length: str
-    referee: str
-    generated_at: str
-    faults: EvaluationFaults
-    sample: EvaluationSample
-    edge: MeanCi
-    lone: list[MeanCi]
-    mean_place: EvaluationRow
-    # The same games under each Miai style's own places, in an evaluation of Miai's styles; empty elsewhere.
-    scorings: list[EvaluationScoring]
-    sections: list[EvaluationSection]
-    yaku: list[EvaluationRow]
-    spread: EvaluationSpread | None
-    samples: list[EvaluationSampleGame]
-
-
-# ---- stats --------------------------------------------------------------------------
-
-
-@with_config(FORBID)
-class RunningReview(TypedDict):
-    elapsed: float
-    estimate: float
-    mode: BotMode
-    source: str
-
-
-@with_config(FORBID)
-class ReviewQueue(TypedDict):
-    limit: int
-    waiting: int
-    running: RunningReview | None
-
-
-@with_config(FORBID)
-class RecentReviews(TypedDict):
-    count: int
-    mean_seconds: float | None
-
-
-@with_config(FORBID)
-class ReviewSeconds(TypedDict):
-    mean: float
-    p95: float
-    max: float
-    timed: int
-
-
-@with_config(FORBID)
-class Spread(TypedDict):
-    median: float
-    q1: float
-    q3: float
-
-
-@with_config(FORBID)
-class DayReviews(TypedDict):
-    count: int
-    scripts: int
-    by_source: dict[str, int]
-    # From the desk's accepting a person's ask to its result, the reading of the game and the queue included.
-    wait: ReviewSeconds | None
-    # The review itself, once a worker has taken it.
-    seconds: ReviewSeconds | None
-    agreement: Spread | None
-    bad_rate: Spread | None
-
-
-@with_config(FORBID)
-class Count(TypedDict):
-    count: int
-
-
-@with_config(FORBID)
-class ThreePlayerModes(TypedDict):
-    first: int
-    balanced: int
-    avoid_third: int
-
-
-@with_config(FORBID)
-class FourPlayerModes(TypedDict):
-    first: int
-    balanced: int
-    avoid_fourth: int
-    human: int
-
-
-@with_config(FORBID)
-class ReviewHour(TypedDict):
-    """One UTC hour's reviews: by people and by scripts, and people's by where the game came from and by mode."""
-
-    t: int
-    people: int
-    scripts: int
-    tenhou: int
-    majsoul: int
-    table: int
-    pasted: int
-    simulation: int
-    three: ThreePlayerModes
-    four: FourPlayerModes
-
-
-@with_config(FORBID)
-class UsersByService(TypedDict):
-    reviews: int
-    tables: int
-    tenhou: int
-
-
-@with_config(FORBID)
-class Users(TypedDict):
-    last_24h: int
-    last_7d: int
-    reviews: int
-    tables: int
-    tenhou: int
-    last_30d: UsersByService
-
-
-@with_config(FORBID)
-class ByWhom(TypedDict):
-    people: int
-    scripts: int
-
-
-@with_config(FORBID)
-class WhomHour(TypedDict):
-    t: int
-    people: int
-    scripts: int
-
-
-@with_config(FORBID)
-class EditFigures(TypedDict):
-    last_24h: ByWhom
-    last_30d: ByWhom
-    hourly: list[WhomHour]
-
-
-@with_config(FORBID)
-class ReviewFigures(TypedDict):
-    last_10min: RecentReviews
-    last_24h: DayReviews
-    last_30d: Count
-    hourly: list[ReviewHour]
-    users: Users | None
-    edits: EditFigures
-
-
-@with_config(FORBID)
-class RefusedLinks(TypedDict):
-    code: str
-    site: str
-    count: int
-
-
-@with_config(FORBID)
-class Problems(TypedDict):
-    refused: list[RefusedLinks]
-    queue_full: int
-    human_check_failed: int
-    review_limit: int
-    review_refused: dict[str, int]
-    faults: dict[str, int]
-
-
-@with_config(FORBID)
-class MajsoulAccount(TypedDict):
-    """One account of the Mahjong Soul pool, nothing that names it."""
-
-    resting_seconds: int
-    current: bool
-    left: int
-    cap: int
-    calls: int
-
-
-@with_config(FORBID)
-class MajsoulPool(TypedDict):
-    available: Literal[True]
-    accounts: list[MajsoulAccount]
-    ready_at: float | None
-    fetched: int
-    refusals: int
-    fetched_24h: int
-    calls_per_day: int
-
-
-@with_config(FORBID)
-class Places(TypedDict):
-    """The player's places over some games: how many of each, and their mean with its interval."""
-
-    key: str
-    games: int
-    places: list[int]
-    place: MeanCi
-
-
-@with_config(FORBID)
-class PlayerRecord(TypedDict):
-    games: int
-    since: float | None
-    hands: int
-    wins: int
-    deal_ins: int
-    riichi: int
-    places: list[Places]
-
-
-@with_config(FORBID)
-class TablesDay(TypedDict):
-    opened: int
-    finished: int
-    scripts: int
-
-
-@with_config(FORBID)
-class TablesHour(TypedDict):
-    t: int
-    finished: int
-    unfinished: int
-    scripts: int
-    hanchan: int
-    east: int
-    single: int
-    take_over: int
-
-
-@with_config(FORBID)
-class TableRecords(TypedDict):
-    current: PlayerRecord
-    every: PlayerRecord
-
-
-@with_config(FORBID)
-class TableFigures(TypedDict):
-    three: TableRecords
-    four: TableRecords
-    playing: int
-    since: float | None
-    opened: int
-    finished: int
-    last_24h: TablesDay
-    hands: int
-    wins: int
-    deal_ins: int
-    riichi: int
-    hourly: list[TablesHour]
-
-
-@with_config(FORBID)
-class DispatchHour(TypedDict):
-    t: int
-    unfinished: int
-    hanchan: int
-    east: int
-
-
-@with_config(FORBID)
-class DispatchFigures(TypedDict):
-    in_play: int
-    hourly: list[DispatchHour]
-    three: TableRecords
-    four: TableRecords
-
-
-@with_config(FORBID)
-class CallsHour(TypedDict):
-    t: float
-    calls: int
-
-
-@with_config(FORBID)
-class RiichiActionTraffic(ActionTraffic):
-    """The Action API's figures, with its calls by the hour over the last day."""
-
-    hourly: list[CallsHour]
-
-
-@with_config(FORBID)
-class RiichiStats(TypedDict):
-    """``GET /api/stats``: the operator dashboard's figures (``server/stats.py``)."""
-
-    generated_at: str
-    server: ServerSnapshot
-    queue: ReviewQueue
-    reviews: ReviewFigures
-    problems: Problems | None
-    links_read: dict[str, int] | None
-    majsoul: MajsoulPool | None
-    majsoul_status: Literal["unavailable", "disabled", "available"]
-    tables: TableFigures | None
-    tenhou: DispatchFigures | None
-    action_api: RiichiActionTraffic
 
 
 # ---- the live table's socket ------------------------------------------------------
@@ -939,20 +471,14 @@ RoomInfo = RoomAnswer[RoomMeta]
 PAGE_MESSAGES: TypeAdapter[Any] = TypeAdapter(PageMessage)
 
 
-@with_config(FORBID)
-class Reported(TypedDict):
-    reported: Literal[True]
-
-
 # The values the page shares with the server: written to the contract's constants.
-CONSTANTS: dict[str, Any] = dict(review_modes = REVIEW_MODES,
-                                 report_page_pattern = REPORT_PAGE_PATTERN)
+CONSTANTS: dict[str, Any] = dict(review_modes = REVIEW_MODES)
 
 
 __all__ = [
-    "CONSTANTS", "BranchRequest", "CheckedEdit", "Dispatch", "DispatchRequest", "EditCheck", "EditConflict", "EditRequest",
-    "Evaluation", "HumanCheck", "KeptLog", "LeftTable", "LinkRequest", "LiveMove", "LiveView", "NextHand", "OpenedTable", "PAGE_MESSAGES",
-    "PageMessage", "Pick", "REPORT_PAGE_PATTERN", "REVIEW_MODES", "ReadLink", "ReportFunction", "ReportRequest",
-    "Reported", "Review", "ReviewMode", "ReviewProgress", "ReviewRequest", "ReviewStatus", "Riichi", "RiichiStats",
-    "RoomInfo", "RoomMeta", "SeatRequest", "ServerMessage", "TENHOU_ROOM_PATTERN", "TableRequest", "TenhouLog",
+    "CONSTANTS", "BranchRequest", "CheckedEdit", "EditCheck", "EditConflict", "EditRequest",
+    "HumanCheck", "KeptLog", "LeftTable", "LinkRequest", "LiveMove", "LiveView", "NextHand", "OpenedTable", "PAGE_MESSAGES",
+    "PageMessage", "Pick", "REVIEW_MODES", "ReadLink",
+    "Review", "ReviewMode", "ReviewProgress", "ReviewRequest", "ReviewStatus", "Riichi",
+    "RoomInfo", "RoomMeta", "SeatRequest", "ServerMessage", "TableRequest", "TenhouLog",
 ]

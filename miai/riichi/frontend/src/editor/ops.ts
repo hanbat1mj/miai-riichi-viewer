@@ -14,6 +14,7 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+import { copyEvents } from '../board/replay.js';
 import type { MjaiEvent } from '../review/review.js';
 import { HIDDEN, kindOf } from '../board/tiles.js';
 import { EMPTY, HONOURS, playEvents, playersOf, rulesOf, viewOf } from './record.js';
@@ -343,7 +344,7 @@ export function windBlock(p: Position, by: -1 | 1): 'kan' | 'called' | null {
 /** The turn a step puts first: the new dealer's remembered turn or a hidden draw. A discard to fill follows it when
  *  play goes on after it, or when an opponent's fresh turn has nothing else. */
 function frontTurn(p: Position, events: MjaiEvent[], actor: number, remembered: OpeningTurn | null): MjaiEvent[] {
-  const turn: MjaiEvent[] = remembered === null ? [{ type: 'tsumo', pai: HIDDEN }] : structuredClone(remembered.events);
+  const turn: MjaiEvent[] = remembered === null ? [{ type: 'tsumo', pai: HIDDEN }] : copyEvents(remembered.events);
   const continues = events.length > 2;
   if (continues && turn.length === 0) turn.push({ type: 'tsumo', pai: HIDDEN });
   if (!turn.some(e => e.type === 'dahai') && (continues || (remembered === null && actor !== p.seat))) {
@@ -366,7 +367,7 @@ function frontTurn(p: Position, events: MjaiEvent[], actor: number, remembered: 
  * dealer opening on their own pending draw keeps the draw separate from the hand. */
 export function stepSeatWind(p: Position, by: -1 | 1, remembered: OpeningTurn | null): Position {
   if (windBlock(p, by)) return p;
-  const events = structuredClone(p.events);
+  const events = copyEvents(p.events);
   const deal = events[1];
   const end = events[events.length - 1];
   const own = deal.tehais![p.seat]!;

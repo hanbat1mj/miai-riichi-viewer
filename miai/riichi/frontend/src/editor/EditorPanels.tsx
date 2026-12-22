@@ -14,8 +14,8 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-/** The editor's right column: the round's table above and the controls below. Both draw the position and hand every
- *  change back to the editor, which keeps the history and the frame. */
+/** The editor's right column: the round's fields and scores above and the controls below. All draw the position and
+ *  hand every change back to the editor, which keeps the history and the frame. */
 
 import React from 'react';
 import { flushSync } from 'react-dom';
@@ -92,21 +92,21 @@ function RoundStepper({ label, value, step, down, up }: {
   );
 }
 
-/** Round controls edit their own field. Clicking a score balances that seat against the displayed pot. */
-export function RoundTable(props: {
-  p: Position; name: (seat: number) => string; onChange: (q: Position, merge?: string) => void; onSeat: (by: Direction) => void;
-}): JSX.Element {
-  const t = useStrings(strings);
-  const { p, name } = props;
+interface RoundProps { p: Position; onChange: (q: Position, merge?: string) => void }
+
+/** The round's fields and the write that changes some of them. */
+function roundEdit({ p, onChange }: RoundProps) {
   const fields = roundOf(p);
+  const set = (change: Partial<typeof fields>, merge?: string) => onChange(setRound(p, { ...fields, ...change }), merge);
+  return { fields, set };
+}
+
+/** The seat's wind, the hand and its counters. Each control edits its own field. */
+export function RoundFields(props: RoundProps & { onSeat: (by: Direction) => void }): JSX.Element {
+  const t = useStrings(strings);
+  const { p } = props;
+  const { fields, set } = roundEdit(props);
   const players = playersOf(p.events);
-  const set = (change: Partial<typeof fields>, merge?: string) => props.onChange(setRound(p, { ...fields, ...change }), merge);
-  const setScore = (seat: number, score: number, merge?: string) => {
-    if (score === fields.scores[seat]) return;
-    const scores = [...fields.scores];
-    scores[seat] = score;
-    set({ scores }, merge);
-  };
   const counter = (label: string, field: 'honba' | 'kyotaku', min: number) => {
     const n = fields[field];
     const input = (v: number) => set({ [field]: clamp(v, min, 20) }, field);
@@ -128,6 +128,24 @@ export function RoundTable(props: {
       <RoundStepper label={t.editHand} value={t.round(wind, fields.kyoku)} step={stepHand} down={enabled} up={enabled} />
       {counter(t.editHonba, 'honba', 0)}
       {counter(t.editSticks, 'kyotaku', fields.kyotaku - viewOf(p).kyotaku)}
+    </>
+  );
+}
+
+/** The seats' scores, the viewer's first. Clicking a score balances that seat against the displayed pot. */
+export function RoundScores(props: RoundProps & { name: (seat: number) => string }): JSX.Element {
+  const t = useStrings(strings);
+  const { p, name } = props;
+  const { fields, set } = roundEdit(props);
+  const players = playersOf(p.events);
+  const setScore = (seat: number, score: number, merge?: string) => {
+    if (score === fields.scores[seat]) return;
+    const scores = [...fields.scores];
+    scores[seat] = score;
+    set({ scores }, merge);
+  };
+  return (
+    <>
       {Array.from({ length: players }, (_, relative) => {
         const seat = (p.seat + relative) % players;
         const score = fields.scores[seat];

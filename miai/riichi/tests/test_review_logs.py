@@ -16,12 +16,14 @@
 # Reserved.
 """An imported settlement can be displayed without computing its score."""
 
+from copy import deepcopy
 from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from miai.riichi.action_examples import sanma_record
+from miai.riichi.review_requests import recorded_fields
 from miai.riichi.server.review_logs import install_review_logs
 from riichi_runtime.game.tenhou6 import read_tenhou6
 
@@ -46,3 +48,26 @@ def test_comparison_keeps_yaku_without_han() -> None:
     assert exported["log"] == log["log"]
     assert exported["rule"] == log["rule"]
     assert read_tenhou6(exported).events == game.events
+
+
+def test_recorded_fields_preserve_an_exporters_original_deal_and_flat_result() -> None:
+    source = sanma_record()
+    expected = read_tenhou6(source)
+    hand, = source["log"]
+    hand[4].append(hand[5].pop(0))
+    hand[-1:] = hand[-1]
+    before = deepcopy(source)
+    game = read_tenhou6(recorded_fields(source))
+    assert source == before and game.events == expected.events
+    assert not game.issues and any(note["kind"] == "deal_14" for note in game.notes)
+
+
+def test_recorded_fields_keep_the_payment_and_unknown_ending_on_partial_import() -> None:
+    source = sanma_record()
+    hand, = source["log"]
+    hand[-1] = ["  Exhaustive   DRAW ", [0, 0, 0, 0]]
+    assert recorded_fields(source)["log"][0][-1] == ["流局", [0, 0, 0, 0]]
+    hand[-1] = ["?"]
+    assert recorded_fields(source) == source
+    hand.pop()
+    assert recorded_fields(source) == source

@@ -35,7 +35,7 @@ IDLE_AT_SWITCH = "idle_at_switch"
 
 class GameBook:
     """Every table opened, every game finished in full and every game its table closed unfinished, one JSON line
-    each. Stays on disk as an append-only ledger read by the operator ``/api/stats`` dashboard."""
+    each. The ledger is append-only."""
 
     def __init__(self, path: Path) -> None:
         self.path = path

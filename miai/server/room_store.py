@@ -30,7 +30,8 @@ import time
 from typing import Any, Callable, Mapping
 
 from miai.server.broker.commands import Commands, digest
-from miai.server.broker.messages import KindSchema, Message, MessagePriority, NO_SOURCE, Schemas
+from miai.server.broker.messages import Message, MessagePriority
+from miai.server.broker.schemas import KindSchema, NO_SOURCE, Schemas
 from miai.server.seats.messages import Resume
 from miai.server.errors import PlayerError
 from miai.server.database import Database
@@ -354,13 +355,7 @@ class RoomStore:
                         raise RoomCreationExistsError(_row_to_room(existing)) from error
                 raise RoomExistsError(f"Room {code!r} already exists.") from error
             for seq, event in enumerate(event_list, start = 1):
-                conn.execute(
-                    """
-                    INSERT INTO room_events (code, seq, decision_key, kind, payload_json, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (code, seq, event.decision_key, event.kind, _encode_json(event.payload), now),
-                )
+                self._insert_event(conn, code, seq, event, now)
             for seat, view in (views or {}).items():
                 conn.execute(
                     """
@@ -425,12 +420,6 @@ class RoomStore:
         with self.db.connection() as conn:
             return conn.execute("SELECT * FROM room_clocks WHERE code = ? AND board = ''", (code,)).fetchone()
 
-    def board_outputs(self, code: str) -> list[int]:
-        with self.db.connection() as conn:
-            return [row[0] for row in conn.execute(
-                "SELECT output FROM room_clocks WHERE code = ? AND board != '' ORDER BY id", (code,),
-            )]
-
     def dismiss(self, body: Resume) -> None:
         with self.db.write_transaction() as conn:
             conn.execute("DELETE FROM room_clocks WHERE code = ? AND id = ?", (body.code, int(body.hand)))
@@ -448,11 +437,6 @@ class RoomStore:
         if room is None or room.state == "closed":
             raise PlayerError("room_not_found", f"Room {code!r} not found.")
         return room
-
-    def verify_scope(self, code: str, seat: str, scope: str, fields: tuple[str, ...]) -> None:
-        room = self.active(code)
-        if not any(value == seat and room.scope(token, fields) == scope for token, value in room.tokens.items()):
-            raise PlayerError("not_authorized", "Not authorized for this room.")
 
     def get_by_creation_id(self, creation_id: str) -> RoomRow | None:
         with self.db.connection() as conn:
@@ -687,13 +671,6 @@ class RoomStore:
             return [_row_to_room(row) for row in rows]
 
     @staticmethod
-    def table_headers_in(conn: sqlite3.Connection, *, game: str) -> list[dict]:
-        """Card sessions and their pending comparison hands survive unloaded workers."""
-        rows = conn.execute("SELECT header_json FROM rooms WHERE game = ? AND state IN ('active', 'closed')",
-                            (game,))
-        return [json.loads(row[0]) for row in rows]
-
-    @staticmethod
     def creations_in(conn: sqlite3.Connection, *, game: str, states: tuple[str, ...]) -> dict[str, tuple[str | None, dict, float]]:
         has_table = (
             conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rooms'").fetchone()
@@ -746,6 +723,16 @@ class RoomStore:
     def _cursor(conn: sqlite3.Connection, code: str) -> int:
         return conn.execute("SELECT COALESCE(MAX(seq), 0) FROM room_events WHERE code = ?", (code,)).fetchone()[0]
 
+    @staticmethod
+    def _insert_event(conn: sqlite3.Connection, code: str, seq: int, event: RoomEventInput, now: float) -> None:
+        conn.execute(
+            """
+            INSERT INTO room_events (code, seq, decision_key, kind, payload_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (code, seq, event.decision_key, event.kind, _encode_json(event.payload), now),
+        )
+
     def commit_frame(
         self,
         code: str,
@@ -785,13 +772,7 @@ class RoomStore:
                 for event in event_list:
                     cursor += 1
                     try:
-                        conn.execute(
-                            """
-                            INSERT INTO room_events (code, seq, decision_key, kind, payload_json, created_at)
-                            VALUES (?, ?, ?, ?, ?, ?)
-                            """,
-                            (code, cursor, event.decision_key, event.kind, _encode_json(event.payload), now),
-                        )
+                        self._insert_event(conn, code, cursor, event, now)
                     except sqlite3.IntegrityError as error:
                         raise DuplicateDecisionError(
                             f"Room {code!r} already committed decision_key {event.decision_key!r}."
@@ -888,44 +869,6 @@ class RoomStore:
                     self._wake_in(conn, code, current.created_at, now, board = board)
             return seq
 
-    def commit_once(
-        self,
-        code: str,
-        revision: Revision,
-        *,
-        decision_key: str,
-        kind: str,
-        payload: Mapping[str, Any],
-        action: Callable[[], bool],
-    ) -> bool:
-        """Record a board append under the delivery's room lock.
-
-        Reconcile an interrupted append from its log before calling this again.
-        Both the log scan and fsync run outside SQLite transactions.
-        """
-        now = float(self.clock())
-        with self.db.read_transaction() as conn:
-            self._check(conn, code, revision)
-            existing = conn.execute(
-                "SELECT 1 FROM room_events WHERE code = ? AND decision_key = ?",
-                (code, decision_key),
-            ).fetchone()
-            if existing is not None:
-                return True
-        if not action():
-            return False
-        with self.db.write_transaction() as conn:
-            self._check(conn, code, revision)
-            seq = self._cursor(conn, code) + 1
-            conn.execute(
-                """
-                INSERT INTO room_events (code, seq, decision_key, kind, payload_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (code, seq, decision_key, kind, _encode_json(payload), now),
-            )
-            return True
-
     def update_header(self, code: str, updates: Mapping[str, Any]) -> RoomRow | None:
         """Atomically merge non-gameplay metadata fields into ``header_json`` (e.g. ``review_id``)."""
         now = float(self.clock())
@@ -945,19 +888,6 @@ class RoomStore:
             updated = conn.execute("SELECT * FROM rooms WHERE code = ?", (code,)).fetchone()
             assert updated is not None
             return _row_to_room(updated)
-
-    def clients(self, code: str) -> dict[str, str]:
-        with self.db.connection() as conn:
-            rows = conn.execute(
-                """
-                SELECT c.seat, c.client
-                FROM room_clients c
-                JOIN rooms r ON r.code = c.code
-                WHERE c.code = ? AND r.game = ?
-                """,
-                (code, self.game),
-            ).fetchall()
-            return {str(row["seat"]): str(row["client"]) for row in rows}
 
     def expired_codes(self, *, idle_ttl_seconds: float) -> list[str]:
         cutoff = float(self.clock()) - float(idle_ttl_seconds)

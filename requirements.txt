@@ -14,11 +14,10 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-aio-pika==10.2.3
-aiormq==7.2.5
+altcha==2.6.0
 fastapi==0.168.1
+httpx==0.29.0
 numpy==2.5.5
-pamqp==5.0.0
 psutil==7.2.2
 pydantic==2.14.4
 pydantic-core==2.50.5

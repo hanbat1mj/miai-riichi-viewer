@@ -21,18 +21,29 @@ import { fileURLToPath } from 'node:url';
 
 export const checkout = fileURLToPath(new URL('../../../', import.meta.url));
 
-export function startViewer(python, data, models, port) {
+export class ViewerExit extends Error {
+  constructor(phase, code, address) {
+    super(`Viewer server exited (${code}), phase=${phase}, address=${address}.`);
+    this.phase = phase;
+    this.code = String(code);
+  }
+}
+
+export function startViewer(python, data, models, port, log) {
   const child = spawn(python, ['-m', 'miai.riichi.local.desktop', '--data', data, '--port', port, '--models', models], {
-    cwd: checkout, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
-    env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
+    cwd: checkout, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, PYTHONFAULTHANDLER: '1', PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
   });
+  let phase = 'startup';
+  let endpoint = 'unbound';
+  child.stderr.setEncoding('utf8').on('data', log.append).on('error', error => log.append(String(error)));
   const control = child.stdout;
-  let stopping = false;
+  const shutdown = new AbortController();
   const finished = new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', (code, signal) => {
-      if (stopping && code === 0) resolve();
-      else reject(new Error(`Viewer server (--port ${port}) exited (${signal ?? code}). See its startup log.`));
+      if (shutdown.signal.aborted && code === 0) resolve();
+      else reject(new ViewerExit(phase, signal ?? code, endpoint));
     });
   });
   function read(size) {
@@ -49,7 +60,11 @@ export function startViewer(python, data, models, port) {
       announce();
     });
   }
-  const bound = read(2).then(bytes => bytes && `http://127.0.0.1:${bytes.readUInt16BE()}/`);
+  const bound = read(2).then(bytes => {
+    if (!bytes) return null;
+    endpoint = `http://127.0.0.1:${bytes.readUInt16BE()}/`;
+    return endpoint;
+  });
   return {
     bound,
     async ready() {
@@ -57,13 +72,15 @@ export function startViewer(python, data, models, port) {
       const signal = await read(1);
       if (!signal) return null;
       if (signal.toString() !== 'R') throw new Error('Invalid viewer readiness signal');
+      phase = 'running';
       return address;
     },
     finished,
-    get stopping() { return stopping; },
+    shutdown: shutdown.signal,
+    get stopping() { return shutdown.signal.aborted; },
     stop() {
-      if (!stopping) {
-        stopping = true;
+      if (!shutdown.signal.aborted) {
+        shutdown.abort();
         child.stdin.end();
       }
       return finished;

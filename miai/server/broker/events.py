@@ -22,7 +22,8 @@ from typing import Callable
 
 from miai.requests.fields import FUNCTIONS, JOB_FUNCTIONS, record_functions
 from miai.requests.sender import RequestLogSender
-from miai.server.broker.messages import Message, NO_SOURCE, Schemas
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import NO_SOURCE, Schemas
 from miai.server.broker.topology import Topology
 from miai.server.faults import Faults, place_of
 

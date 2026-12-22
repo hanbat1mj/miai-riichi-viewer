@@ -14,9 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Times kept as counts in fixed buckets: a table's lateness per decision, a bot's answer time. Small, cheap and additive,
-so one table's counts go onto its line in the book and a process's running counts go to the health watcher, which takes
-their difference each minute."""
+"""Count table delays and bot response times in fixed buckets for each game and process."""
 
 from __future__ import annotations
 

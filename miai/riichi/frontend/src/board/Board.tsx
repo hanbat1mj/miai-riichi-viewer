@@ -334,7 +334,8 @@ export function Board(props: BoardProps): JSX.Element {
         {seats.map(s => {
           const rel = relOf(s);
           const river = st.rivers[s];
-          const rows = [[0, 6], [6, 12], [12, Infinity]].filter(([a]) => river.length > a).map(([a, b]) => river.slice(a, b));
+          // Only the first two rows wrap. The third keeps all remaining discards.
+          const rows = [river.slice(0, 6), river.slice(6, 12), river.slice(12)].filter(row => row.length > 0);
           // A discard is outlined on its own step only. On a claim of it the viewer's decision sits on that step,
           // so the discard and the move played are framed together; the viewer's own turn is a draw, not a discard.
           const latest = st.kind === 'discard' && st.lastDiscard?.seat === s ? st.lastDiscard.index : -1;

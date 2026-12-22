@@ -19,22 +19,25 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import hashlib
 import json
 from secrets import token_urlsafe
 import sqlite3
+import time
 from typing_extensions import TypedDict
 
 from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse
 
-from miai.server.broker.client import BrokerClient
+from miai.server.broker.client import Publisher
 from miai.server.broker.messages import Message, MessagePriority
 from miai.server.broker.outbox import Outbox
 from miai.server.database import Database
 from miai.server.errors import PlayerError, error_envelope
 from miai.server.protocol import PageRouter
+from miai.server.thread_work import run_threaded
+
+RECEIPT_CHECKED_AT = "X-Miai-Receipt-Checked-At"
 
 
 class Receipt(TypedDict):
@@ -48,6 +51,10 @@ class CommandError(PlayerError):
         self.status_code, self.headers = status_code, headers
 
 
+def new_receipt() -> str:
+    return token_urlsafe(32)
+
+
 def pending(token: str) -> JSONResponse:
     return JSONResponse(Receipt(receipt = token), status_code = 202, headers = {"Cache-Control": "no-store"})
 
@@ -56,10 +63,8 @@ def digest(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
-@dataclass(frozen = True)
-class Submission:
-    token: str
-    row: int
+def receipt_operation(token: str) -> str:
+    return "receipt:" + digest(token).hex()
 
 
 class Commands:
@@ -95,28 +100,27 @@ class Commands:
         with self.db.write_transaction() as conn:
             return self.finish_in(conn, message_id, answer)
 
-    def accept_in(self, conn: sqlite3.Connection, queue: str, message: Message) -> Submission:
-        token = token_urlsafe(32)
+    def accept_in(self, conn: sqlite3.Connection, queue: str, message: Message, *, token: str) -> str:
         conn.execute("INSERT INTO command_receipts VALUES (?, ?)", (digest(token), message.message_id))
-        row = self.outbox.stage_in(conn, "edge", queue, message, priority = MessagePriority.NORMAL,
-                                   due_at = 0.)
-        return Submission(token, row)
+        self.outbox.stage_in(conn, "edge", queue, message, priority = MessagePriority.NORMAL, due_at = 0.)
+        return token
 
-    def stage(self, queue: str, message: Message) -> Submission:
+    def stage(self, queue: str, message: Message) -> str:
         with self.db.write_transaction() as conn:
-            return self.accept_in(conn, queue, message)
+            return self.accept_in(conn, queue, message, token = new_receipt())
 
-    async def submit(self, client: BrokerClient, queue: str, message: Message) -> None:
+    async def submit(self, client: Publisher, queue: str, message: Message) -> None:
         row = await asyncio.to_thread(self.outbox.stage, "edge", queue, message,
                                       priority = MessagePriority.NORMAL, due_at = 0.)
         await self.outbox.dispatch(client, row)
 
-    async def send(self, client: BrokerClient, submission: Submission) -> JSONResponse:
-        await self.outbox.dispatch(client, submission.row)
-        return pending(submission.token)
+    def accepted(self, token: str) -> JSONResponse:
+        """After commit, wake the gateway sender and return the durable receipt."""
+        self.outbox.wake.set()
+        return pending(token)
 
-    async def accept(self, client: BrokerClient, queue: str, message: Message) -> JSONResponse:
-        return await self.send(client, await asyncio.to_thread(self.stage, queue, message))
+    async def accept(self, queue: str, message: Message) -> JSONResponse:
+        return self.accepted(await run_threaded(self.stage, queue, message))
 
     def read(self, token: str) -> JSONResponse:
         with self.db.connection() as conn:
@@ -141,12 +145,24 @@ class Commands:
             status = 400
         return JSONResponse(error_envelope(failure['code'], failure['message']), status_code = status, headers = headers)
 
+    async def observe(self, token: str) -> JSONResponse:
+        checked = int(time.time())
+        response = await asyncio.to_thread(self.read, token)
+        if response.status_code == 404:
+            # An external client can have a receipt before admission commits. Timestamp
+            # the absence under the same lock as admission, before reading its snapshot.
+            async with self.db.exclusive(receipt_operation(token)):
+                checked = int(time.time())
+                response = await asyncio.to_thread(self.read, token)
+        response.headers[RECEIPT_CHECKED_AT] = str(checked)
+        return response
+
 
 def install_commands(app: FastAPI, commands: Commands) -> None:
     page = PageRouter()
 
     @page.get("/api/commands", response_model = dict, responses = {202: {"model": Receipt}})
     async def result(x_miai_receipt: str = Header()) -> JSONResponse:
-        return await asyncio.to_thread(commands.read, x_miai_receipt)
+        return await commands.observe(x_miai_receipt)
 
     app.include_router(page)

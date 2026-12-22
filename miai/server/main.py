@@ -14,12 +14,11 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Viewer application lifetime."""
+"""Serve an application for the lifetime of its game resources."""
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-import logging
 import os
 import socket
 from pathlib import Path
@@ -28,10 +27,8 @@ from typing import AsyncIterator
 import uvicorn
 from fastapi import FastAPI
 
-from miai.server.lifecycle import GameServer
 from miai.requests.middleware import RequestLogMiddleware
-
-log = logging.getLogger(__name__)
+from miai.server.lifecycle import GameServer
 
 
 def served(app: FastAPI) -> RequestLogMiddleware:

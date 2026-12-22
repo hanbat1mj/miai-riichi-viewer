@@ -14,22 +14,31 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Transactional handoff from one producer to RabbitMQ, including delayed work."""
+"""Transactional queue handoff, including delayed work."""
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from pathlib import Path
+from enum import IntFlag
 import sqlite3
 import time
 from typing import AsyncIterator
 
 from miai.server.broker.client import BrokerUnavailable, InvalidPublication, Publisher
 from miai.server.broker.limits import QueueFull
-from miai.server.broker.messages import Message, MessagePriority, Schemas
+from miai.server.broker.messages import Message, MessagePriority
+from miai.server.broker.schemas import Schemas
 from miai.server.database import Database
 from miai.server.faults import place_of
+from miai.server.thread_work import run_threaded
+
+
+class PublicationReport(IntFlag):
+    """A rejected attempt can follow a different attempt with an unknown outcome."""
+
+    INVALID = 1
+    UNCONFIRMED = 2
 
 
 class Outbox:
@@ -94,14 +103,18 @@ class Outbox:
         body = schemas.definition(row["kind"]).model.model_validate_json(row["body"])
         return Message(row["message_id"], row["request_id"], time.time(), row["kind"], body, schemas = schemas)
 
+    def set_report(self, id: int, report: PublicationReport) -> bool:
+        """The dispatch lock protects one attempt. A confirmed or replaced row is already gone."""
+        with self.db.write_transaction() as conn:
+            return conn.execute("UPDATE outbox SET reported = ? WHERE id = ?", (report, id)).rowcount == 1
+
     def report(self, client: Publisher, row: sqlite3.Row, error: Exception) -> None:
         """The dispatch lock spans reporting and marking across all producer generations."""
         evidence = dict(outbox = row['id'], row_repr = repr(dict(row)), error = str(error))
         client.events.faults.record('broker_message_invalid',
             f"Outbox {row['id']} from {row['producer']} to {row['queue']} remains pending ({type(error).__name__})",
             evidence = evidence, place = place_of(error))
-        with self.db.write_transaction() as conn:
-            conn.execute("UPDATE outbox SET reported = 1 WHERE id = ?", (row['id'],))
+        self.set_report(row["id"], row["reported"] | PublicationReport.INVALID)
 
     def publication(self, row: sqlite3.Row, schemas: Schemas) -> tuple[Message, MessagePriority]:
         try:
@@ -112,7 +125,7 @@ class Outbox:
     async def dispatch(self, client: Publisher, id: int) -> bool:
         """Attempt the committed effect once. An ambiguous or refused publish stays pending."""
         async with self.db.exclusive(f"outbox:{id}"):
-            row = await asyncio.to_thread(self.load, id)
+            row = await run_threaded(self.load, id)
             if row is None:
                 return True
             if row["due_at"] > time.time():
@@ -120,14 +133,13 @@ class Outbox:
                 return False
             try:
                 message, priority = self.publication(row, client.schemas)
-                await client.publish(row["queue"], message, priority = priority)
+                await client.publish_pending(self, row, message, priority = priority)
             except (BrokerUnavailable, QueueFull):
                 return False
             except InvalidPublication as error:
-                if not row['reported']:
-                    await asyncio.to_thread(self.report, client, row, error)
+                if not row['reported'] & PublicationReport.INVALID:
+                    await run_threaded(self.report, client, row, error)
                 return False
-            await asyncio.to_thread(self.confirm, row)
             return True
 
     def ready(self, producer: str, now: float) -> tuple[list[str], float | None]:
@@ -139,31 +151,33 @@ class Outbox:
         return [row[0] for row in queues], due
 
     def first(self, producer: str, queue: str) -> int | None:
+        # Ordinary producers record only INVALID. Keep this ordering on outbox_priority.
         with self.db.connection() as conn:
             row = conn.execute("""SELECT id FROM outbox WHERE producer = ? AND queue = ? AND due_at <= ?
-                ORDER BY reported, priority DESC, due_at, id LIMIT 1""", (producer, queue, time.time())).fetchone()
+                ORDER BY reported, priority DESC, due_at, id LIMIT 1""",
+                (producer, queue, time.time())).fetchone()
         return None if row is None else row[0]
 
     def reported(self, producer: str, queue: str) -> list[int]:
         with self.db.connection() as conn:
             rows = conn.execute("""SELECT id FROM outbox WHERE producer = ? AND queue = ?
-                AND reported = 1 AND due_at <= ? ORDER BY priority DESC, due_at, id""",
-                (producer, queue, time.time()))
+                AND (reported & ?) != 0 AND due_at <= ? ORDER BY priority DESC, due_at, id""",
+                (producer, queue, PublicationReport.INVALID, time.time()))
             return [row[0] for row in rows]
 
     async def drain(self, client: Publisher, producer: str, queue: str) -> None:
         # A bad row moves behind fresh work. Revisit each retained fault at most once
         # per pass so even a second repaired row can progress behind a broken first one.
         failed = set()
-        while (id := await asyncio.to_thread(self.first, producer, queue)) is not None:
+        while (id := await run_threaded(self.first, producer, queue)) is not None:
             if id in failed:
-                for other in await asyncio.to_thread(self.reported, producer, queue):
+                for other in await run_threaded(self.reported, producer, queue):
                     if other not in failed:
                         await self.dispatch(client, other)
                 return
             if not await self.dispatch(client, id):
-                row = await asyncio.to_thread(self.load, id)
-                if row is None or not row['reported']:
+                row = await run_threaded(self.load, id)
+                if row is None or not row['reported'] & PublicationReport.INVALID:
                     return
                 failed.add(id)
 
@@ -173,7 +187,7 @@ class Outbox:
         async with asyncio.TaskGroup() as tasks:
             while True:
                 self.wake.clear()
-                queues, due = await asyncio.to_thread(self.ready, producer, time.time())
+                queues, due = await run_threaded(self.ready, producer, time.time())
                 for queue in queues:
                     if queue not in sending or sending[queue].done():
                         sending[queue] = tasks.create_task(self.drain(client, producer, queue))
@@ -192,12 +206,3 @@ class Outbox:
                 yield
             finally:
                 sender.cancel()
-
-@asynccontextmanager
-async def edge_delivery(client: Publisher, path: Path) -> AsyncIterator[Publisher]:
-    db = Database(path)
-    try:
-        async with Outbox(db).serving(client, "edge"):
-            yield client
-    finally:
-        db.close()

@@ -16,7 +16,7 @@
  * All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
  * Reserved.
  */
-/* PlayerSwitch: a compact two-part switch on the title's line. The track is the border colour, the plate the panel
+/* PairSwitch: a compact two-part switch, on the home title's line and over a portrait editor's tab. The track is the border colour, the plate the panel
    with its shadow, as the dashboards' filters are; both halves are as wide as the longer label, so the plate only
    slides. Both labels use the text ink for contrast against the track. */
 .player-switch {
@@ -37,7 +37,7 @@
   box-shadow: var(--shadow-panel);
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-.player-switch[data-players="3"] .player-switch-plate { transform: translateX(100%); }
+.player-switch[data-second="true"] .player-switch-plate { transform: translateX(100%); }
 .player-switch > button {
   position: relative;
   height: 28px;

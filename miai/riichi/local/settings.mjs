@@ -21,6 +21,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { promisify } from 'node:util';
+import { updateFailure } from './diagnostics.mjs';
 import { checkout } from './viewer.mjs';
 import { tenhouSounds } from './tenhou.mjs';
 import { stageRelease } from './install.mjs';
@@ -198,6 +199,7 @@ export function serveSettings(data, models, python, program, ready) {
   const failure = join(data, 'update-failed.txt');
   const updates = createUpdates({
     preference: join(data, 'auto-update.json'), write: writeSettings, failure,
+    report: (stage, error) => updateFailure(app.getPath('logs'), app.getVersion(), stage, error),
     feed: app.isPackaged && existsSync(updateKey) ? signedFeed({
       target, publicKey: readFileSync(updateKey), version: app.getVersion(),
     }) : null,
@@ -208,9 +210,8 @@ export function serveSettings(data, models, python, program, ready) {
       }
     },
   });
-  ipcMain.handle('updates:state', () => updates.read());
   ipcMain.handle('updates:automatic', (_, enabled) => updates.automatic(enabled));
   ipcMain.handle('updates:check', () => updates.check());
-  ipcMain.handle('updates:download', (_, kind) => updates.download(kind));
+  ipcMain.handle('updates:download', () => updates.download());
   return updates;
 }

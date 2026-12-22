@@ -470,9 +470,8 @@ export function callsOn(p: Position, k: number): Call[] {
   return calls;
 }
 
-/** Whether a seat may declare riichi for its next discard: a closed hand, not in riichi already, a stick to pay, four
- *  tiles left in the wall. The table's riichi is the play's, apart from the hand the seat holds now: no readiness is
- *  asked of it (the analysis asks it of the seat's own). */
+/** Whether a seat may declare riichi for its next discard: a closed hand, not in riichi already, a stick to pay,
+ *  at least one draw per player left in the wall. The analysis checks tenpai for the seat's own hand. */
 export function riichiAllowed(p: Position, seat: number): boolean {
   const round = viewOf(p).round;
   const hasDraw = round.actor === seat && (round.kind === 'draw' || round.kind === 'riichi');

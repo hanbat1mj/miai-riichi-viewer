@@ -30,6 +30,11 @@ def bot_for(players: int, mode: str) -> str:
     return BOT_IDS[mode]
 
 
+def catalog_revision(players: int, mode: str, models: dict[str, dict[str, str]]) -> str:
+    """Admission and execution must identify the same revision for an integrated review."""
+    return models[str(players)][bot_for(players, mode)]
+
+
 class Scoring(Protocol):
     place_points: tuple[float, ...]
     points_per_pt: int

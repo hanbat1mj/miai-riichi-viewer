@@ -31,7 +31,8 @@ import time
 from typing import Any, Awaitable, Callable, Generic, Protocol, TypeVar
 
 from miai.server.broker.client import BrokerUnavailable
-from miai.server.broker.messages import Message, PROBE
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import Forwarded, PROBE_HANDLER, RoomHandler, STORAGE_ERRORS, Worker
 from miai.server.errors import PlayerError
 from miai.server.seats.messages import Resume
@@ -211,6 +212,14 @@ class ClockedTables:
     async def discard(self, code: str) -> None:
         """Evict an interrupted reconstruction while retaining its authoritative journal."""
         raise NotImplementedError
+
+    def _room_evidence(self, code: str) -> dict:
+        raise NotImplementedError
+
+    async def stall(self, code: str, kind: str, error: Exception) -> None:
+        await self.discard(code)
+        self.stalls.note(code, kind, error, self._room_evidence)
+        await self._retry(code)
 
     def _schedule_drive(self, code: str) -> None:
         if code in self._drives:

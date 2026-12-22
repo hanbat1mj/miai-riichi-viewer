@@ -23,7 +23,7 @@ from miai.riichi.modes import bot_for
 from miai.riichi.frames import ReviewFrame
 from miai.riichi.review_requests import _digest
 from miai.server.errors import PlayerError
-from miai.riichi.messages import MAX_POSITION_EVENTS
+from miai.riichi.messages import EditReview, MAX_POSITION_EVENTS
 
 EVENTS = {"start_game", "start_kyoku", "tsumo", "dahai", "reach", "reach_accepted", "chi", "pon", "daiminkan", "ankan", "kakan", "kita", "dora"}
 
@@ -62,8 +62,9 @@ def checked_stream(events: object, seat: int) -> list[dict]:
     return events
 
 
-def edit_id(events: list[dict], names: list[str], seat: int, east: bool, mode: str, model: str, *, history_belief: str) -> str:
-    """The review of an edited stream: the stream itself, its names and length, the seat, the mode and the model."""
-
-    return _digest({"edit": events, "names": names, "east": east, "seat": seat, "mode": mode, "values": None if mode == "custom" else bot_for(len(events[1]["scores"]), mode),
-                    "model": model, "history_belief": history_belief})
+def edit_id(request: EditReview, model: str, *, history_belief: str) -> str:
+    """An edited review also carries its source, focus and original table seats."""
+    values = None if request.mode == "custom" else bot_for(len(request.events[1]["scores"]), request.mode)
+    return _digest({"edit": request.events, "names": request.names, "east": request.east, "seat": request.seat,
+                    "mode": request.mode, "values": values, "model": model, "history_belief": history_belief,
+                    "edited": request.edited.model_dump(), "miai_seats": request.miai_seats})

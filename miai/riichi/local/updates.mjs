@@ -65,7 +65,7 @@ export function signedFeed({ target, publicKey, version }) {
     // Pin the asset to the signed tag even if Latest changes before the click.
     const name = archiveName(release.version, target);
     const url = releases + '/download/' + release.version + '/' + name;
-    return { kind: 'app', version: release.version, archive, url };
+    return { version: release.version, archive, url };
   };
 }
 
@@ -85,16 +85,11 @@ export async function downloadArchive({ url, archive }, path, signal, progress) 
   if (received !== archive.bytes || hash.digest('hex') !== archive.sha256) throw Error('Update content mismatch');
 }
 
-/** One owner for all windows. Only an opted-in launch schedules an automatic check. */
-export function createUpdates({ preference, write, feed, stage, notify, failure }) {
+/** One owner for all windows. Opening Settings checks for a release. Automatic downloads are opt-in. */
+export function createUpdates({ preference, write, feed, stage, notify, failure, report }) {
   const automatic = feed !== null && existsSync(preference) && readFileSync(preference, 'utf8') === 'true';
-  const empty = { kind: 'app', version: '', percent: 0 };
+  const empty = { version: '', percent: 0 };
   let state = { ...empty, automatic, status: feed === null ? 'unavailable' : 'idle' };
-  if (feed && existsSync(failure)) {
-    console.error('Last desktop installation failed', readFileSync(failure, 'utf8'));
-    state.status = 'failed';
-    unlinkSync(failure);
-  }
   let offer;
   let pending;
   let running;
@@ -105,7 +100,7 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
     return state;
   }
   async function prepare(signal) {
-    publish({ status: 'downloading', percent: 0 });
+    publish({ status: 'downloading', version: offer.version, percent: 0 });
     pending = await stage(offer, signal, percent => {
       if (state.percent !== percent) publish({ percent });
     });
@@ -120,8 +115,13 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
       try {
         await work(request.signal);
       } catch (error) {
-        if (!request.signal.aborted) console.error('Desktop update failed', error);
-        publish({ ...empty, status: request.signal.aborted ? 'idle' : 'failed' });
+        if (!request.signal.aborted) {
+          report(`${state.status} ${state.version} ${state.percent}%`, error);
+        }
+        if (!closed) {
+          if (request.signal.aborted) publish({ status: 'available', version: offer.version, percent: 0 });
+          else publish({ ...empty, status: 'failed' });
+        }
       } finally {
         running = null;
       }
@@ -130,29 +130,36 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
     active.done = done;
     return done;
   }
-  function check(background) {
-    return run(background, async signal => {
+  function check() {
+    return run(true, async signal => {
+      if (existsSync(failure)) {
+        if (report('install', readFileSync(failure, 'utf8'))) unlinkSync(failure);
+        return publish({ ...empty, status: 'failed' });
+      }
       publish({ ...empty, status: 'checking' });
       offer = await feed(signal);
       signal.throwIfAborted();
       if (!offer) return publish({ status: 'current' });
-      publish({ status: 'available', kind: offer.kind, version: offer.version });
-      if (background && state.automatic && offer.kind === 'app') await prepare(signal);
+      if (state.automatic) await prepare(signal);
+      else publish({ status: 'available', version: offer.version });
     });
   }
   return {
-    read: () => state,
-    start: () => state.automatic && state.status === 'idle' ? check(true) : Promise.resolve(state),
-    check: () => check(false),
-    download(kind) {
-      if (state.status !== 'available' || kind !== offer.kind) return Promise.resolve(state);
+    start: () => state.automatic && state.status === 'idle' && !existsSync(failure) ? check() : Promise.resolve(state),
+    check,
+    download() {
+      if (state.status !== 'available') return Promise.resolve(state);
       return run(false, prepare);
     },
-    automatic(enabled) {
+    async automatic(enabled) {
       if (closed || !feed || typeof enabled !== 'boolean') return state;
       write(preference, enabled);
-      if (!enabled && running?.background) running.request.abort();
-      return publish({ automatic: enabled });
+      publish({ automatic: enabled });
+      if (!enabled && running?.background && state.status === 'downloading') running.request.abort();
+      // A cancelled download owns the staging directory until cleanup completes.
+      if (enabled && running?.request.signal.aborted) await running.done;
+      if (state.automatic && state.status === 'available') return run(true, prepare);
+      return state;
     },
     async finish() {
       closed = true;
@@ -166,6 +173,7 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
       } catch (error) {
         // The last window has closed. Surface this failure in Settings on
         // the next launch, just like the Windows helper does after exit.
+        report(`install ${state.version}`, error);
         write(failure, String(error));
         throw error;
       }

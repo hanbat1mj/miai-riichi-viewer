@@ -23,7 +23,7 @@ from typing import Literal
 
 from miai.riichi.messages import Kind, SeatAnswer, SeatCall, SeatClose, SeatEvents, SeatStart
 from miai.server.broker.messages import Message
-from miai.server.seats.tasks import check_decision
+from miai.server.seats.tasks import seat_decision
 from miai.server.seats.turns import Decisions
 
 
@@ -35,27 +35,25 @@ class SeatTasks:
     def __init__(self, decisions: Decisions) -> None:
         self.decisions = decisions
 
-    async def choose(self, seat_id: str, request_id: str, op: Literal["start", "decide"],
-                     args: SeatStart | SeatEvents, record_id: str) -> dict:
+    def _message(self, seat_id: str, request_id: str, op: Literal["start", "decide", "close"],
+                 args: SeatStart | SeatEvents | SeatClose, record_id: str) -> Message:
         body = SeatCall(seat_id = seat_id, request_id = request_id, op = op, args = args,
                         remaining_ms = None, origin = "internal")
-        message = Message(request_id, record_id, time.time(), Kind.SEAT, body, schemas = self.decisions.client.schemas)
-        answer = await self.decisions.step(SEAT_QUEUE, message, seat = seat_id)
-        check_decision(seat_id, request_id, answer)
-        return SeatAnswer.model_validate(answer).model_dump()
+        return Message(request_id, record_id, time.time(), Kind.SEAT, body, schemas = self.decisions.client.schemas)
+
+    async def choose(self, seat_id: str, request_id: str, op: Literal["start", "decide"],
+                     args: SeatStart | SeatEvents, record_id: str) -> dict:
+        message = self._message(seat_id, request_id, op, args, record_id)
+        return await seat_decision(self.decisions, SEAT_QUEUE, message, seat = seat_id, model = SeatAnswer)
 
     def closing(self, seat_id: str, request_id: str, record_id: str) -> Message:
-        body = SeatCall(seat_id = seat_id, request_id = request_id, op = "close", args = SeatClose(),
-                        remaining_ms = None, origin = "internal")
-        return Message(request_id, record_id, time.time(), Kind.SEAT, body, schemas = self.decisions.client.schemas)
+        return self._message(seat_id, request_id, "close", SeatClose(), record_id)
 
     async def close_after(self, seat_id: str, request_id: str, record_id: str, *,
                           decision: str, op: Literal["start", "decide"], args: SeatStart | SeatEvents,
                           trace: str) -> None:
         close = self.closing(seat_id, request_id, record_id)
-        body = SeatCall(seat_id = seat_id, request_id = decision, op = op, args = args,
-                        remaining_ms = None, origin = "internal")
-        pending = Message(decision, trace, time.time(), Kind.SEAT, body, schemas = self.decisions.client.schemas)
+        pending = self._message(seat_id, decision, op, args, trace)
         await self.decisions.close(SEAT_QUEUE, close, pending = pending)
 
     async def close(self, seat_id: str, request_id: str, record_id: str) -> None:

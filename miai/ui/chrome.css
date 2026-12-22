@@ -91,7 +91,8 @@ html:has(body .page) {
 /* ============== Canvas wrapper ============== */
 
 /* The standard 1280×720 canvas fits the window. In portrait the Riichi review, branch and editor
-   use a 656px canvas scaled to window width. The scaled footprint scrolls when content exceeds the window.  */
+   use a 656px canvas scaled to window width, or to window height where the window is too short: the
+   footprint then stands in the middle, narrower than the window. */
 .canvas-wrap {
   position: fixed;
   inset: 0;
@@ -101,14 +102,11 @@ html:has(body .page) {
   background: var(--bg-page);
   overflow: hidden;
 }
-.canvas-wrap.portrait, .debug-canvas-box.portrait {
-  display: block;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
+.canvas-wrap.portrait, .debug-canvas-box.portrait { display: block; }
 .canvas-footprint {
   position: relative;
   flex: none;
+  margin: 0 auto;
   overflow: clip;
 }
 .canvas, .debug-canvas {

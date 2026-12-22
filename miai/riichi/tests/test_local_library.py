@@ -16,16 +16,30 @@
 # Reserved.
 """The desktop library's reader, run as the desktop runs it."""
 
+from contextlib import closing
 import json
 from pathlib import Path
 import subprocess
 import sys
 
-from miai.riichi.game_logs import GameLogs
+from miai.riichi.game_logs import GameLogs, GameSources
 from miai.riichi.local.library import entry, import_games, read
-from miai.riichi.review_requests import game_id
+from miai.riichi.review_requests import MAJSOUL, TENHOU, game_id
 from miai.riichi.tests.outcomes import library
 from miai.riichi.worker.warmup import SAMPLES
+
+
+def test_archive_keeps_both_site_identities_across_reopen(tmp_path: Path):
+    path = tmp_path / "library.sqlite"
+    logs = GameLogs(tmp_path / "games")
+    sites = [MAJSOUL, TENHOU]
+    with closing(GameSources(path, logs)) as archive:
+        with archive.database.write_transaction() as db:
+            db.executemany("INSERT INTO game_sources (site, game, kept_at) VALUES (?, ?, ?)",
+                           [(site, "same-game", 1.0) for site in sites])
+    with closing(GameSources(path, logs)) as archive:
+        with archive.database.connection() as db:
+            assert [row[0] for row in db.execute("SELECT site FROM game_sources ORDER BY site")] == sorted(sites)
 
 
 def test_the_reader_gives_each_log_its_names_and_final_scores_in_the_order_asked(tmp_path: Path):

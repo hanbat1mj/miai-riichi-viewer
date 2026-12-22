@@ -47,7 +47,7 @@ export const zhHant: ChromeStrings = {
   errorLogFetchResting: '雀魂暫時不提供牌譜~ 請過一會兒再試~',
   errorLogUnreadable: '這個牌譜記錄似乎格式有誤 qwq，無法讀取',
   errorLogTooLong: '這個牌譜過長，無法分析。請選擇較短的牌譜。',
-  errorLogUnsupported: '只能分析有赤寶牌的四人麻將。',
+  errorLogUnsupported: '牌譜不符合分析規則，請換一份。',
   errorReviewModeMismatch: '請選擇與牌譜人數相符的模式。',
   errorLogNoRedFives: '這局無赤牌，請使用有赤牌的牌譜。',
   errorLogNegativeScores: '本局有人起始負分，無法分析。',

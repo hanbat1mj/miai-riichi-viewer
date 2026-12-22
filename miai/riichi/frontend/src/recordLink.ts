@@ -26,9 +26,8 @@ export function editorPath(players: Players): string {
   return players === 3 ? '/e?players=3' : '/e';
 }
 
-/** A local review ID has no meaning to a visitor opening the position on the site. */
 export async function positionLink(position: Position): Promise<string> {
-  return RIICHI_SITE + '/e' + await encodeLink({ ...position, source: null });
+  return RIICHI_SITE + '/e' + await encodeLink(position);
 }
 
 export async function importPosition(text: string): Promise<string> {
@@ -36,7 +35,7 @@ export async function importPosition(text: string): Promise<string> {
   if (url.origin !== RIICHI_SITE || url.pathname !== '/e') throw new Error('Expected a Riichi editor link.');
   const position = await decodeLink(url.hash);
   if (!position) throw new Error('The link has no position.');
-  return '/e' + await encodeLink({ ...position, source: null });
+  return '/e' + await encodeLink(position);
 }
 
 /** Input is the canonical path from pastedReview. Only an explicit import contacts the site: it reads the public game a

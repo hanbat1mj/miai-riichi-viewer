@@ -18,10 +18,8 @@
 
 The fetch worker reads every Tenhou link through this: Tenhou's JSON endpoint (``mjlog2json.cgi``) answers no log for
 some games it keeps (those of five-digit private lobbies), while its XML endpoint serves them all. The log written
-here is the one that endpoint writes for the games it does answer, field for field, so a review's id and the day's
-game count are the same whichever way a game reached the site (``tests/test_tenhou_mjlog.py``). With a proxy
-(``majsoul/relay.py`` run on another machine) the request leaves through it and never around it, so Tenhou does not
-see the server's own address either.
+here is the one that endpoint writes for the games it does answer, field for field, so a review's id is the same
+whichever way a game was read.
 """
 
 from __future__ import annotations
@@ -32,7 +30,6 @@ import urllib.request
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass, field
 
-from miai.riichi.log_transport import relay_opener
 from miai.riichi.tenhou import TenhouLink
 from miai.server.errors import PlayerError
 
@@ -159,14 +156,14 @@ class Hand:
         return [*self.head, self.doras, self.uras, *seats, self.result]
 
 
-def fetch_mjlog(link: TenhouLink, proxy: str | None = None) -> bytes:
-    """A Tenhou game's record, its mjlog as Tenhou sends it, fetched through the proxy when one is given
+def fetch_mjlog(link: TenhouLink, *, opener: urllib.request.OpenerDirector) -> bytes:
+    """A Tenhou game's record, its mjlog as Tenhou sends it, using the caller's transport
     (``read_mjlog`` reads it). Tenhou's answer for a game it has no log of yet is no record. Blocking: run it off the
     event loop."""
 
     request = urllib.request.Request(LOG_ENDPOINT.format(log_id = link.log_id), headers = {"User-Agent": "riichi.miai.moe"})
     try:
-        with relay_opener(proxy).open(request, timeout = FETCH_TIMEOUT_SECONDS) as response:
+        with opener.open(request, timeout = FETCH_TIMEOUT_SECONDS) as response:
             body = response.read(MAX_LOG_BYTES + 1)
     except urllib.error.HTTPError as error:
         if error.code == 404:

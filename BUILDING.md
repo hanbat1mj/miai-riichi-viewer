@@ -8,7 +8,7 @@ Use Python 3.12, Node.js 22, CMake 3.16 or later, a C++17 compiler and Xvfb.
 Start in the Viewer repository. CMake expects the Mikiri source in a sibling directory named `mikiri`.
 
 ```sh
-git clone --branch v2612 https://github.com/nanomena/mikiri.git ../mikiri
+git clone --branch v2613 https://github.com/nanomena/mikiri.git ../mikiri
 ```
 
 Run the following commands from the Viewer directory.
@@ -32,13 +32,22 @@ ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
 
 The tests exercise local play, resume, editing, review, simulation and take-over with constructed model outputs. They use the native rule and projection libraries. The tests run without an account or a message broker.
 
+After changing a page route or socket declaration, regenerate the desktop contract from the assembled app and then run the test again to check the generated files.
+
+```sh
+MIAI_UPDATE_CONTRACTS=1 python -m pytest -q miai/riichi/tests/test_local_viewer.py::test_desktop_contract
+python -m pytest -q miai/riichi/tests/test_local_viewer.py::test_desktop_contract
+```
+
 The window drag test needs room to move the 1280-pixel-wide window. The Xvfb command above provides a 1920×1080 display. On Ubuntu 24.04, the CI runner uses an AppArmor profile for the Electron and portable test executables so Chromium can create its sandbox with user namespaces.
 
 The [Linux viewer check](.github/workflows/ci.yml) runs these steps on each pull request and on pushes to `main`. Add desktop tests as `miai/riichi/local/tests/*.test.mjs`. The suite runs one file at a time under Xvfb so tests can reuse local ports.
 
 ## Running with models
 
-Use a separate data directory for game records, settings, logs and models. Obtain the three-player model, the standard four-player model and the separate four-player H model from the distributor, together with their SHA-256 digests and the model release label (for example, `2612`). Use the filenames listed in [the model configuration](miai/deploy.toml). With those values set in the shell, run the installation command once for a new data directory.
+Mikiri release numbers start at the release month in `YYMM` form. If a number is taken, increment it until a free number is found. Both table sizes and H share that number. A game record can also identify a model set by its six-digit release date.
+
+Use a separate data directory for game records, settings, logs and models. Obtain the three-player model, the standard four-player model and the separate four-player H model from the distributor, together with their SHA-256 digests and the model release label (for example, `2613`). Use the filenames listed in [the model configuration](miai/deploy.toml). With those values set in the shell, run the installation command once for a new data directory.
 
 ```sh
 python -m miai.riichi.local.packages --data "$DATA" --source "$MODELS" \
@@ -48,6 +57,12 @@ npm start -- --python="$(command -v python)" --data="$DATA" --port=8030
 
 For later starts repeat only the last command with the same data directory and port.
 
+## Check a packaged runtime
+
+Create a clean Python environment for each target platform from the release's `requirements.txt`. Use its interpreter to import `miai.riichi.local.__main__` and run the viewer without a network connection. Verify that the library, local play and reviews still work. Check that the environment contains the HTTP client, its certificate bundle and the challenge client.
+
+The local runner keeps pending operations in SQLite. Reopen a disposable profile with an unfinished operation from the previous release and verify that it finishes with the same receipt. Run the link tests with a mock HTTP transport before testing an online import.
+
 ## Desktop startup
 
 After acquiring the profile lock, Electron starts Python. The child reports its reserved port before importing the game. Electron uses that route to keep the installed origin, serves the built entry and assets from disk and shows the window once the home page has rendered. The player can type, switch tabs and open the import dialog while the engine starts. The model list fills in without reloading the page.
@@ -56,9 +71,32 @@ Python checks every package before loading the distinct models in parallel. Bots
 
 To measure a build, use a separate test profile. Time a fresh profile and a reopen separately, keeping the same runtime, frontend and models for both builds. Record elapsed time from process launch to the private readiness message, visible home page and a successful interaction, such as opening the import dialog. Check that closing the last window releases the listener. Test a failed digest in a disposable copy and confirm that the error dialog appears. The fixture-based tests above exercise the lifecycle without measuring real model startup.
 
+### Testing Mahjong Soul imports
+
+The desktop shell confirms a read only after the form accepts the game and its seat.
+If you exercise the loopback server directly, keep the `X-Miai-Local-Delivery`
+header from a successful Mahjong Soul response to `POST /api/logs`. Send that
+header to `POST /desktop/received` on the same local server after accepting
+the result. Without confirmation, reopening the same share resumes the pending
+read. Closing a window, cancelling a read or losing the response must leave it
+available for retry. Test both a named seat and a share with no seat.
+
+## Local diagnostics
+
+The desktop writes request timings, route templates, socket activity, job events and fault identifiers to daily files under `logs/requests` in the user data directory. Game links, game records and authentication headers do not enter these files. The local Action API keeps a digest of each player key and the fields needed to compare an answer with the next play. It skips those fields when free space falls below `requests.free_disk_bytes`. The writer stops appending at `requests.max_bytes`. Updates leave existing files in place.
+
 ## Portable builds
 
-The same Electron entry point starts both builds. In a portable build, place the installed `models/` directory under `resources/app/` next to `miai/`, and the Python environment under `resources/python/`. Keep the generated frontend in `miai/riichi/frontend/dist/`. The app reads the bundled models directly. Game records, settings and logs stay in the user data directory across upgrades. No source patch is needed.
+After building the frontend and native libraries, set `RESOURCES` to the target Electron distribution's resources directory and `TAG` to the release version. Start with a fresh copy of Electron. Run these commands from the Viewer checkout for each platform.
+
+```sh
+node scripts/stage_desktop.mjs "$TAG" "$RESOURCES"
+cmake --install build --prefix "$RESOURCES/app"
+```
+
+The staging script creates `resources/app/` with the runtime sources, built page, data files and tagged package manifest. It also installs the public update key. CMake adds the native libraries and bindings. Place the installed `models/` directory under `resources/app/` next to `miai/`. Game records, settings and logs stay in the user data directory across upgrades.
+
+Install the [clean target environment](#check-a-packaged-runtime) under `resources/python/`. The desktop imports `altcha` and `httpx` during startup, including offline launches. Test the packaged interpreter with a separate offline profile before publishing. The Electron port test uses the same staging script with a fixture server and does not verify the bundled Python dependencies.
 
 The portable app asks the OS for a free loopback port on every launch. Python sends the bound port as two bytes over the private pipe before it starts listening. It sends a separate `R` once the listener is ready. Before the `ready` event, Electron sets Chromium’s `host-rules` switch to route connections for `127.0.0.1:17867` to that listener. The windows keep the 0.90 and 0.91 origin for navigation, saved seats, preferences and sound packs. Source builds still use the requested `--port` directly.
 
@@ -66,11 +104,11 @@ The Linux port test needs `127.0.0.1:17867` free to seed a temporary profile. It
 
 ## Publishing desktop updates
 
-The Windows and Linux builds update the application and its three bundled models together. Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). After confirmation the app downloads the archive for that exact tag and platform. It verifies the size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits. Automatic checks and downloads on launch are opt-in.
+Ship the latest model weights with each Windows and Linux release. The application and its bundled models share one signed archive per platform. Opening Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). Select **Download** to get the available release. Automatic downloads are off by default. Enable **Download updates automatically** to download an available release and check for new releases at startup. Existing download preferences carry over. The app verifies the archive size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits.
 
 Keep the application in its own writable directory. The old program remains in a sibling `.miai-*` directory after the swap. If needed, close the app and restore the previous program from that directory. User data stays separate.
 
-For a release, set the packaged `package.json` version to the tag, for example `0.91.build261217`. Copy `scripts/updates.pem` to `resources/updates.pem` in both builds. For Windows also build the installer helper into the Windows resources directory.
+For Windows also build the installer helper into the Windows resources directory.
 
 ```sh
 x86_64-w64-mingw32-gcc -std=c11 -Os -Wall -Wextra -Werror -municode -static -s \

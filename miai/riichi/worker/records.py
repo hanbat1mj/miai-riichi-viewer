@@ -20,39 +20,29 @@ from __future__ import annotations
 
 from collections import Counter
 from functools import partial
-import threading
 import time
 from typing import Callable, cast
 
-from pydantic import TypeAdapter
-
 from miai.riichi.game_logs import GameLogs, GameSources, SITE_TITLES
 from miai.riichi.messages import Kind, LogsFetch
-from miai.riichi.review_requests import LogOrigins, MAJSOUL, TENHOU, refused
+from miai.riichi.review_requests import TENHOU
 from miai.riichi.tenhou import LOG_ID, TenhouLink
-from miai.riichi.wire import ReadLink
+from miai.riichi.worker.record_reads import RecordReads
 from miai.riichi.worker.tenhou_mjlog import read_mjlog
-from miai.server.broker.commands import CommandError, Commands
-from miai.server.broker.messages import PROBE, Message
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, Worker
 from miai.server.errors import PlayerError
-from miai.server.slots import SlotCounters
 
-READ_LINK = TypeAdapter(ReadLink)
 FETCH = "riichi.fetch.v2"
 
 
-class TenhouRecords:
+class TenhouRecords(RecordReads):
     def __init__(self, *, fetch_tenhou: Callable[[TenhouLink], bytes], sources: GameSources,
                  logs: GameLogs, state: dict) -> None:
-        self.fetch_tenhou, self.sources, self.logs, self.state = fetch_tenhou, sources, logs, state
-        self.counts = {TENHOU: Counter(), MAJSOUL: Counter()}
-        self.lock = threading.Lock()
-        self.commands = Commands(sources.database)
-        self.origins = LogOrigins(sources.database)
-        self.read = Counter()
-        self.refused = Counter()
-        self.slots = SlotCounters()
+        super().__init__(sources, logs)
+        self.fetch_tenhou, self.state = fetch_tenhou, state
+        self.counts = {TENHOU: Counter()}
 
     def note(self, site: str, cause: str | None) -> None:
         with self.lock:
@@ -60,14 +50,8 @@ class TenhouRecords:
             self.slots.note(site + "." + ("ok" if cause is None else cause), at = time.time())
 
     def snapshot(self) -> dict:
-        return self.fetch_state(probe_slots = {}, majsoul = None, kept = {})
-
-    def fetch_state(self, *, probe_slots: dict, majsoul: dict | None, kept: dict) -> dict:
-        """The durable fetch pool record shared by both launchers."""
-        return dict(read = dict(self.read), refused = [
-            dict(code = code, site = site, count = count) for (code, site), count in self.refused.most_common()],
-            health = {site: dict(counts) for site, counts in self.counts.items()}, slots = self.slots.snapshot(),
-            probe_slots = probe_slots, majsoul = majsoul, kept = kept)
+        return dict(self.read_snapshot(), health = {site: dict(counts) for site, counts in self.counts.items()},
+                    slots = self.slots.snapshot())
 
     def record_state(self) -> None:
         with self.lock:
@@ -84,18 +68,8 @@ class TenhouRecords:
         return record
 
     def fetch(self, message: Message, canonical: str) -> dict:
-        body = cast(LogsFetch, message.body)
         try:
-            answer = READ_LINK.validate_python(self.read_game(message))
-            self.origins.note(answer["log"], body.source)
-            with self.lock:
-                self.read[body.source] += 1
-            return answer
-        except PlayerError as error:
-            with self.lock:
-                self.refused[(error.code, body.source)] += 1
-            response = refused(error)
-            raise CommandError(error, response.status_code, response.headers) from error
+            return self.keep_read(message)
         finally:
             self.record_state()
 
@@ -109,7 +83,6 @@ class TenhouRecords:
             raise ValueError("Invalid server-parsed Tenhou link.")
         record = self.sources.obtain(TENHOU, link.log_id, partial(self.tenhou_record, link))
         game_log = {"title": [SITE_TITLES[TENHOU], link.log_id], **read_mjlog(record, link.log_id)}
-        self.logs.put(game_log)
         return dict(log = game_log, seat = link.seat)
 
     def handlers(self) -> dict[Kind, Handler]:
@@ -123,6 +96,7 @@ def fetch_worker(runtime, client, worker_id: str, fetches: TenhouRecords) -> Wor
         # Load rule imports before advertising fetch capacity.
         import riichi_runtime.game.tenhou6  # noqa: F401
 
+    pool = client.topology.pools["fetch"]
     return Worker(client, "fetch", worker_id, jobs = game.jobs, faults = game.faults,
-                  handlers = {FETCH: fetches.handlers()}, warm_up = warmed, identity = "fetch",
-                  state = fetches.state, schemas = runtime.schemas)
+                  handlers = {queue: fetches.handlers() for queue in pool.queues}, warm_up = warmed,
+                  identity = "fetch", state = fetches.state, schemas = runtime.schemas)

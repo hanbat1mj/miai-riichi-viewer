@@ -2,9 +2,10 @@
   "/api/commands": "riichi",
   "/api/edits/check": "riichi",
   "/api/edits/review": "riichi",
-  "/api/evaluations/{name}": "riichi",
-  "/api/health/report": "riichi",
   "/api/human-check": "riichi",
+  "/api/local/edits/review": "riichi",
+  "/api/local/reviews": "riichi",
+  "/api/local/rooms": "riichi",
   "/api/logs": "riichi",
   "/api/page-problems": "riichi",
   "/api/reviews": "riichi",
@@ -15,8 +16,5 @@
   "/api/rooms/{code}": "riichi",
   "/api/rooms/{code}/leave": "riichi",
   "/api/rooms/{code}/log": "riichi",
-  "/api/rooms/{code}/review": "riichi",
-  "/api/stats": "riichi",
-  "/api/tenhou/dispatches": "riichi",
-  "/api/tenhou/dispatches/{id}": "riichi"
+  "/api/rooms/{code}/review": "riichi"
 }

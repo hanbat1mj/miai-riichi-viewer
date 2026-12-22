@@ -25,10 +25,6 @@ def classify(kind: Kind, source: str | None) -> str:
         return 'seat'
     if kind in (Kind.TABLE, "riichi.table.resume"):
         return 'table'
-    if kind == Kind.RIICHILAB:
-        return 'riichilab'
-    if kind == Kind.TENHOU:
-        return 'tenhou'
     if kind in (Kind.EDIT_REVIEW, Kind.EDIT_CHECK) or kind == Kind.PREPARE and source == EDITED:
         return "edit"
     if kind == Kind.SIMULATION:

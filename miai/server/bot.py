@@ -24,7 +24,7 @@ from typing import Any
 
 _BACKEND_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
 # "legacy" marks a match record whose served model was never recorded.
-_VERSION_PATTERN = re.compile(r"^(?:[0-9]{2}(?:0[1-9]|1[0-2])[b-z]?|v[1-9][0-9]*(?:-preview)?|legacy)$")
+_VERSION_PATTERN = re.compile(r"^(?:[0-9]{4}(?:[0-9]{2}|[b-z])?|v[1-9][0-9]*(?:-preview)?|legacy)$")
 _STATE_KEYS = frozenset({"backend", "version", "checkpoint"})
 
 
@@ -57,7 +57,7 @@ class BotIdentity:
             )
         if _VERSION_PATTERN.fullmatch(version) is None:
             raise ValueError(
-                "Bot version must use YYMM with a later release suffix b-z when applicable, vN, vN-preview or legacy, "
+                "Bot version must use a four-digit release number, YYMMDD, a letter-suffixed release, vN, vN-preview or legacy, "
                 f"got {version!r}."
             )
         object.__setattr__(self, "backend", backend)

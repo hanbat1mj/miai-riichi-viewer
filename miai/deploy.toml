@@ -24,9 +24,9 @@ idle_ttl_seconds = 1800
 table_min_available_mb = 2048
 
 [riichi.mikiri_models]
-"3" = "riichi-3p-2612.safetensors"
-"4" = "riichi-4p-2612.safetensors"
-"4H" = "riichi-4p-H-2612.safetensors"
+"3" = "riichi-3p-2613.safetensors"
+"4" = "riichi-4p-2613.safetensors"
+"4H" = "riichi-4p-H-2613.safetensors"
 
 [riichi.mikiri_bots]
 "3" = { A = "3", B = "3", C = "3" }

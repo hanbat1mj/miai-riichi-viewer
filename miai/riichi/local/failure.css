@@ -1,0 +1,5 @@
+main.field { height: 100%; padding: var(--page-pad-x); gap: 16px; }
+h1 { margin: 0; font: var(--type-heading-weight) var(--type-heading-size) var(--font-display); }
+p { margin: 6px 0 0; color: var(--text-secondary); }
+main.field textarea { flex: 1; resize: none; overflow-wrap: anywhere; }
+footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

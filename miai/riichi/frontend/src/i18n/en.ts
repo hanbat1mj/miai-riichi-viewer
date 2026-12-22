@@ -27,14 +27,12 @@ const DRAWS: Readonly<Record<string, string>> = { exhaustive: 'Ryuukyoku', kyuus
 const SUIT_WORDS: Readonly<Record<Suit, string>> = { m: 'Man', p: 'Pin', s: 'Sou' };
 const HONOUR_WORDS: Readonly<Record<Honour, string>> = { E: 'East', S: 'South', W: 'West', N: 'North', P: 'White dragon', F: 'Green dragon', C: 'Red dragon' };
 
-
 export const en = {
   documentTitle: 'Riichi Mahjong · Miai',
   ...reviewerLabels['en'],
 
   // Home
   homeTitle: 'Miai Riichi Mahjong',
-  beta: 'beta',
   localEdition: 'Local',
   /** The tabs' name for screen readers: the page has no visible one. */
   homeTabs: 'Review or play',
@@ -43,26 +41,13 @@ export const en = {
   reviewHint: 'Miai reviews, Tenhou or Majsoul links, and Tenhou logs',
   tenhouReviewHint: 'Miai reviews, Tenhou links and Tenhou logs',
   majsoulLogOnly: 'Majsoul links are unavailable here. Paste the log in Tenhou format.',
-  majsoulOnWeb: 'Review on the web',
-  majsoulViaWeb: 'Majsoul links are read on the web. Review it there, then paste the review link here.',
   gameLog: 'Game log',
-  logPlaceholder: 'https://tenhou.net/…, Riichi City log ID or {"title": …}',
   readLink: 'Read the link',
   readingLink: 'Reading…',
-  majsoulPasteHint: "Majsoul links seem to hit Majsoul's limits easily, so pasting the log directly would help a lot — thank you!",
   notALog: "This log does not read: paste it whole, in Tenhou's format.",
   notALink: 'Not a game link: paste one that starts with https://.',
 
-  // Service status
-  noticeAnalysis: 'Reviews are down for now. The Play tab still works.',
-  noticeBoth: 'Reviews and live tables are down for now.',
-  noticeLinks: 'Links unavailable. Paste a Tenhou log.',
-  noticeMajsoul: 'Majsoul links unavailable. Paste a Tenhou log.',
-  noticeTenhou: 'Tenhou links unavailable. Paste a Tenhou log.',
-  noticeTables: 'Live tables are down for now. The Review tab still works.',
-
   player: 'Player',
-  scoring: 'Scoring',
   modeHuman: '(Experimental) Avoid last',
   modeFirst: 'Chase first',
   // A soft hyphen (\u00AD) marks where a word breaks when it does not fit its button, as in the editor's narrow ones.
@@ -79,9 +64,6 @@ export const en = {
   opponents: 'Opponents',
   rulesLine: 'Rules: three red fives, open tanyao, no kuikae, double ron, busting.',
   rulesLineThree: 'Rules: two red fives, tsumo loss, open tanyao, no kuikae, double ron, busting.',
-  reviewRulesLine: 'Supported: three red fives (two at 3-player), open tanyao, no kuikae, busting.',
-  /** The link to /understand, the English page on what Miai is and its styles. */
-  understandLink: 'Understand Miai →',
   editorLink: 'Position editor',
   libraryLoadFailed: 'Could not open the game. Check the data folder and try again.',
   /** The desktop app's settings: navigation and the settings page. */
@@ -156,41 +138,20 @@ export const en = {
   project: 'Project',
   versionLabel: 'Version',
   about: 'About',
-  version: (version: string) => `Version ${version}`,
   updates: 'Updates',
-  autoUpdate: 'Automatic app updates',
+  autoUpdate: 'Download updates automatically',
   updateStatus: 'Status',
   updateChecking: 'Checking…',
   updateCurrent: 'Up to date',
-  updateModelsVersion: (version: string) => `Models ${version}`,
+  updateAvailable: 'New version',
   updateDownloading: (percent: number) => `Downloading ${percent}%`,
   updateReady: 'Installs on exit',
   updateUnavailable: 'Disabled in this build',
   updateFailed: 'Update failed. Try again.',
-  checkUpdates: 'Check now',
+  retryUpdate: 'Retry',
   downloadUpdate: 'Download',
-  downloadModels: 'Get models',
-  /** Beside that link: the day the page last changed. */
-  understandUpdated: (date: Date) => `updated ${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`,
   playStart: 'Start game',
   starting: 'Starting…',
-
-  // Sending Miai into a Tenhou private room
-  dispatchTitle: 'Send Miai to a Tenhou private room',
-  dispatchRoom: 'Room number',
-  dispatchCount: 'Miai seats',
-  dispatchSpeed: 'Speed',
-  dispatchFast: 'Fast',
-  dispatchNormal: 'Normal',
-  dispatchSlow: 'Slow',
-  dispatchRules: (players: 3 | 4, east: boolean) => `Rule on Tenhou: ${players === 3 ? '三' : '四'}般${east ? '東' : '南'}喰赤`,
-  dispatchNoSingle: 'Tenhou rooms play East only or a hanchan, not a single hand.',
-  dispatchStart: 'Send',
-  dispatchJoining: 'Entering the room…',
-  dispatchWaiting: (seconds: number) => `Waiting for players… ${seconds} s`,
-  dispatchPlaying: 'Playing',
-  dispatchUnfilled: 'No table filled within two minutes: Miai left the room.',
-  dispatchFailed: 'Miai could not reach the room. Send again.',
 
   // Room
   scoreboard: 'Hands',
@@ -201,7 +162,7 @@ export const en = {
   navTakeOver: 'Step in',
   navEdit: 'Edit',
   simulateHint: 'From here, Miai plays the hand out',
-  takeOverHint: 'From here, play against three Miai seats',
+  takeOverHint: (opponents: number) => `From here, play against ${opponents} Miai seats`,
   editFromHint: 'Open the position editor here',
   simulated: 'Simulated',
   original: 'original',
@@ -255,7 +216,7 @@ export const en = {
   conflictCopies: (tile: string, limit: number) => `Only ${limit === 3 ? 'three' : limit === 1 ? 'one' : 'four'} ${tile}: change one of them`,
   conflictHand: 'This tile is not in your hand: add it to the hand',
   conflictTurn: 'Not your turn yet: go on filling the rivers',
-  conflictCall: 'The call does not fit the discard: choose another on the left',
+  conflictCall: 'The call does not fit the discard: choose another',
   conflictRiichi: 'A seat in riichi has a call: remove the call or the riichi',
   conflictRiichiPending: 'The riichi discard is still to choose: pick a tile, or press Riichi again',
   conflictNoten: 'You are in riichi but your hand is not ready: change the hand, or take the riichi back',
@@ -289,14 +250,19 @@ export const en = {
   turns: 'Turns',
   shortcutsLabel: 'Shortcuts',
   editShortcuts: 'Left click|Pick a tile; a hand cut\nRight click|Pick a tile; the drawn tile\nRight click a discard|Switch hand cut and drawn tile\nDouble-click a discard|Back to when it was discarded\nRight click a hand tile|Delete that tile\nWheel, ← →|Frame back or on\nDigits then m p s z|Type tiles, as 123m 0p 77z\n0|Red five\nCtrl + V|Paste tiles\nDelete, Backspace|Delete what the frame holds; at the “?”, the last step\nCtrl + Z|Undo; with Shift, redo\nEsc|Frame back to the next place to fill\nEnter|Analyse',  // one shortcut a line: its keys, a bar, what it does
-  shortcuts: 'Left click|Next step\nHold right button|Show hands\nWheel|Previous or next step\n← →|Previous or next step\n↑ ↓|Previous or next turn\nShift + ↑ ↓|Previous or next difference\nEsc key|Close the window',  // one shortcut a line: its keys, a bar, what it does
+  shortcuts: 'Left click|Next step\nHold right on table|Show hands\nHold right on DEF, ATK or Pick|Preview that panel\nWheel|Previous or next step\n← →|Previous or next step\n↑ ↓|Previous or next turn\nShift + ↑ ↓|Previous or next difference\nEsc key|Close the window',  // one shortcut a line: its keys, a bar, what it does
   colTurn: 'Turn',
   colWin: 'Win',
   colDeal: 'Deal-in',
   colPolicy: 'Probability',
   colPick: 'Pick',
   colPlayed: 'Played',
+  navDecision: 'Pick',
+  decisionHint: (model: string) => `Show the move ${model} recommends in the side panel`,
+  peekDecision: 'Hold the right mouse button to see the result',
   navOdds: 'Marks',
+  oddsHint: 'Highlight moves and their probabilities in your hand',
+  namesHint: 'Show player names at the table',
   navNames: 'Names',
   loading: 'Loading the review…',
   queued: (ahead: number) => ahead > 0 ? `Waiting to be reviewed · ${ahead} ahead` : 'Waiting to be reviewed',
@@ -363,7 +329,7 @@ export const en = {
   pointsAll: (points: string) => `${points} all`,
   drawReason: (reason: string) => DRAWS[reason] ?? 'Ryuukyoku',
   nagashi: 'Nagashi mangan',
-  tenpaiCount: (n: number) => n === 0 ? 'All noten' : n === 4 ? 'All tenpai' : `${n} tenpai`,
+  tenpaiCount: (n: number, players: number) => n === 0 ? 'All noten' : n === players ? 'All tenpai' : `${n} tenpai`,
   gameEnd: 'Final result',
   reviewSummary: 'Review summary',
   statHands: 'Hands',

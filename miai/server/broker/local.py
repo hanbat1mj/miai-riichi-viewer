@@ -19,49 +19,72 @@
 from __future__ import annotations
 
 import asyncio
+from functools import cached_property
 import json
 import sqlite3
-from typing import Callable
+from typing import Awaitable, Callable
 
-import aio_pika
-
-from miai.server.broker.client import Subscription, publication_fields
+from miai.server.broker.client import Incoming, Subscription, publication_fields
 from miai.server.broker.events import JobEvents
-from miai.server.broker.messages import Message, MessagePriority, PROBE, Schemas
+from miai.server.broker.messages import Envelope, JobMessage, Message, MessagePriority
+from miai.server.broker.schemas import PROBE, Schemas
+from miai.server.broker.outbox import Outbox
+from miai.server.broker.timestamps import enqueue_seconds, timestamp_microseconds
 from miai.server.broker.topology import Topology
 from miai.server.database import Database
+from miai.server.thread_work import run_threaded
+
+
+# SQLite rows retain their original metadata and body format across desktop updates.
+STORED_SCHEMA = 1
 
 
 class LocalDelivery:
-    content_type = 'application/json'
-    delivery_mode = aio_pika.DeliveryMode.PERSISTENT
-
     def __init__(self, db: Database, row: sqlite3.Row):
-        self.db, self.id = db, row['id']
-        self.message_id, self.priority, self.body = row['message_id'], row['priority'], row['body']
-        self.headers = json.loads(row['headers'])
-        self.headers['x-delivery-count'] = row['deliveries'] - 1
-        self.correlation_id = self.headers['request_id']
+        self.db, self.row = db, row
+        self.message_id, self.body = row['message_id'], row['body']
+        self.attempt = row['deliveries'] - 1
         self.settled = False
+
+    @cached_property
+    def metadata(self) -> dict:
+        fields = json.loads(self.row['headers'])
+        if type(fields) is not dict or type(fields['schema']) is not int or fields['schema'] != STORED_SCHEMA:
+            raise ValueError('Unknown local delivery schema.')
+        return fields
+
+    @cached_property
+    def priority(self) -> MessagePriority:
+        return MessagePriority(self.row['priority'])
+
+    @property
+    def job_step(self) -> int:
+        return self.metadata['job_step']
+
+    def envelope(self, *, schemas: Schemas) -> Envelope:
+        # Check priority before any handler can apply a malformed delivery.
+        _ = self.priority
+        fields = self.metadata
+        return Envelope(self.message_id, fields['request_id'], enqueue_seconds(fields), fields['kind'], schemas = schemas)
 
     def remove(self) -> None:
         with self.db.write_transaction() as conn:
-            conn.execute('DELETE FROM local_deliveries WHERE id = ?', (self.id,))
+            conn.execute('DELETE FROM local_deliveries WHERE id = ?', (self.row['id'],))
 
     async def ack(self) -> None:
-        await self.reject(requeue = False)
-
-    async def reject(self, *, requeue: bool) -> None:
-        if not requeue:
-            await asyncio.to_thread(self.remove)
+        await asyncio.to_thread(self.remove)
         self.settled = True
 
-    async def nack(self, *, requeue: bool) -> None:
-        await self.reject(requeue = requeue)
+    async def reject(self) -> None:
+        await self.ack()
+
+    async def requeue(self) -> None:
+        # The row is already pending and keeps its position among equal priorities.
+        self.settled = True
 
 
 class LocalClient:
-    """One reader per queue. A row survives every exit before acknowledgement.
+    """One reader per local delivery source. A row survives every exit before acknowledgement.
 
     The process owns the data directory exclusively. Readers take one message
     at a time so that losing the process cannot strand a prefetch reservation.
@@ -84,28 +107,48 @@ class LocalClient:
             conn.execute('''CREATE INDEX IF NOT EXISTS local_delivery_order
                             ON local_deliveries(queue, priority DESC, id)''')
 
-    def enqueue(self, queue: str, encoded: aio_pika.Message) -> None:
-        with self.db.write_transaction() as conn:
+    def enqueue(self, outbox: Outbox, row: sqlite3.Row, message: Message, priority: MessagePriority) -> None:
+        """A crash leaves the original work or the delivery, never both for this step."""
+        metadata = dict(request_id = message.request_id, enqueued_at_us = timestamp_microseconds(message.enqueued_at),
+                        kind = message.kind, schema = STORED_SCHEMA)
+        if isinstance(message, JobMessage):
+            metadata['job_step'] = message.job_step
+        body = json.dumps(message.body.model_dump(), ensure_ascii = False, allow_nan = False, separators = (',', ':')).encode()
+        with outbox.db.write_transaction() as conn:
             conn.execute('''INSERT INTO local_deliveries (queue, message_id, headers, body, priority)
                             VALUES (?, ?, ?, ?, ?)''',
-                         (queue, encoded.message_id, json.dumps(encoded.headers), encoded.body, encoded.priority))
+                         (row["queue"], message.message_id, json.dumps(metadata), body, priority.value))
+            outbox.confirmed_in(conn, row)
 
-    async def publish(self, queue: str, message: Message, *, priority: MessagePriority) -> None:
+    async def publish_pending(self, outbox: Outbox, row: sqlite3.Row, message: Message, *,
+                              priority: MessagePriority) -> None:
+        queue = row["queue"]
         fields = publication_fields(self, queue, message)
-        wake = self.wake[queue]
-        await asyncio.to_thread(self.enqueue, queue, message.encode(priority = priority))
-        wake.set()
+        try:
+            await run_threaded(self.enqueue, outbox, row, message, priority)
+        finally:
+            # A closing window can cancel the caller after the commit. The reader still needs its wake.
+            self.notify(queue)
         if message.kind != PROBE:
             self.events.record(event = 'queued', job_id = message.message_id, **fields)
 
+    def notify(self, queue: str) -> None:
+        self.wake[queue].set()
+
+    def next_id(self, conn: sqlite3.Connection, queue: str) -> sqlite3.Row | None:
+        return conn.execute('''SELECT id FROM local_deliveries WHERE queue = ?
+                               ORDER BY priority DESC, id LIMIT 1''', (queue,)).fetchone()
+
     def take(self, queue: str) -> LocalDelivery | None:
         with self.db.write_transaction() as conn:
+            selected = self.next_id(conn, queue)
+            if selected is None:
+                return None
             row = conn.execute('''UPDATE local_deliveries SET deliveries = deliveries + 1
-                                  WHERE id = (SELECT id FROM local_deliveries WHERE queue = ?
-                                              ORDER BY priority DESC, id LIMIT 1) RETURNING *''', (queue,)).fetchone()
-        return None if row is None else LocalDelivery(self.db, row)
+                                  WHERE id = ? RETURNING *''', (selected['id'],)).fetchone()
+        return LocalDelivery(self.db, row)
 
-    async def subscribe(self, queue: str, handler: Callable, *, prefetch: int, tag: str,
+    async def subscribe(self, queue: str, handler: Callable[[Incoming], Awaitable[None]], *, prefetch: int, tag: str,
                         failure: asyncio.Future[Exception]) -> Subscription:
         wake = self.wake[queue]
         if queue in self.readers:

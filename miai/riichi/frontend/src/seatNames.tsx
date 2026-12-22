@@ -15,8 +15,6 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 import React from 'react';
-import { useStrings } from '@miai/ui';
-import { strings } from './i18n';
 
 /** How a review calls the players: by their names, or by where each sits from the viewer (自家, 下家, 対面, 上家), kept
  *  for the person's next visit. A game's table always shows the names its players chose; the editor, the seats alone. */
@@ -29,16 +27,4 @@ export function useNamesShown(): [boolean, (on: boolean) => void] {
     try { localStorage.setItem('riichi-names', on ? 'on' : 'off'); } catch { /* page preference only */ }
   };
   return [shown, change];
-}
-
-/** The header's switch for the players' names, left of the marks'. */
-export function NamesSwitch(props: { shown: boolean; onChange: (on: boolean) => void }): JSX.Element {
-  const t = useStrings(strings);
-  return (
-    <label className="od-switch">
-      <input type="checkbox" checked={props.shown} onChange={e => props.onChange(e.target.checked)} />
-      <span className="hand-sort-switch" aria-hidden="true" />
-      <span>{t.navNames}</span>
-    </label>
-  );
 }

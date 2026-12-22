@@ -66,7 +66,7 @@ interface LiveRoomProps {
   navigate: (path: string) => void;
 }
 
-/** The live table: the viewer against three Miai, on the review room's table in one wood pane. */
+/** The live table: the viewer against Miai, on the review room's table in one wood pane. */
 export default function LiveRoom(props: LiveRoomProps): JSX.Element {
   const t = useStrings(strings);
   const playerErrorText = usePlayerErrorText();

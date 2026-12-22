@@ -16,21 +16,24 @@
 // Reserved.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { startViewer } from '../viewer.mjs';
+import { desktopLog } from '../diagnostics.mjs';
+import { startViewer, ViewerExit } from '../viewer.mjs';
 
 const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
 
 function start(t, port) {
   const data = mkdtempSync(join(tmpdir(), 'viewer test '));
   t.after(() => rmSync(data, { recursive: true }));
-  const server = startViewer(fixture, data, join(data, 'models'), String(port));
-  return { ...server, recorded: step => existsSync(join(data, step)) };
+  const directory = join(data, 'logs', 'desktop');
+  const log = desktopLog(directory, '0.93.build261219');
+  const server = startViewer(fixture, data, join(data, 'models'), String(port), log);
+  return { ...server, log, directory, recorded: step => existsSync(join(data, step)) };
 }
 
 test('the owner opens the warmed application, then waits for its drain', async t => {
@@ -82,6 +85,42 @@ test('an unrelated listener on the same port can never signal readiness', async 
   t.after(() => other.close());
   const server = start(t, other.address().port);
   await assert.rejects(server.ready(), /exited/);
-  await assert.rejects(server.finished, /exited/);
+  await assert.rejects(server.finished, error => {
+    assert.ok(error instanceof ViewerExit);
+    assert.equal(error.phase, 'startup');
+    const text = server.log.crash(error);
+    const report = join(server.directory, 'last-crash.log');
+    assert.match(text, /Address already in use/);
+    assert.match(text, /exited \(1\), phase=startup/);
+    desktopLog(server.directory, 'next');
+    assert.equal(readFileSync(report, 'utf8'), text);
+    return true;
+  });
   assert.ok(!server.recorded('loaded'));
+});
+
+test('a running service leaves its final diagnostic and exit code after abrupt exit', async t => {
+  const server = start(t, 0);
+  const url = new URL('/exit', await server.ready());
+  const stopped = assert.rejects(server.finished, error => {
+    assert.equal(error.phase, 'running');
+    assert.equal(error.code, '75');
+    const text = server.log.crash(error);
+    assert.match(text, /0.93.build261219/);
+    assert.ok(text.includes(url.origin));
+    assert.match(text, /fixture review stopped[\s\S]*exited \(75\), phase=running/);
+    return true;
+  });
+  await Promise.all([stopped, assert.rejects(fetch(url, { method: 'POST' }))]);
+});
+
+test('unwritable logs still show the code without offering a missing file', t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-log-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  const blocked = join(data, 'logs');
+  writeFileSync(blocked, 'occupied');
+  const log = desktopLog(blocked, '0.93.build261219');
+  log.append('original exception');
+  const text = log.crash(new ViewerExit('running', 75, 'http://127.0.0.1:50000/'));
+  assert.match(text, /original exception[\s\S]*exited \(75\)[\s\S]*EEXIST/);
 });

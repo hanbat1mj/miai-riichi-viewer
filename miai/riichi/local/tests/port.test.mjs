@@ -20,7 +20,7 @@ import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -31,7 +31,7 @@ import { checkout } from '../viewer.mjs';
 const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
 const origin = 'http://127.0.0.1:17867';
 
-function portable(root) {
+async function portable(root) {
   const dist = dirname(process.env.ELECTRON);
   const executablePath = join(root, 'Viewer');
   linkSync(process.env.ELECTRON, executablePath);
@@ -40,14 +40,23 @@ function portable(root) {
   }
   mkdirSync(join(root, 'resources/python/bin'), { recursive: true });
   symlinkSync(fixture, join(root, 'resources/python/bin/python3'));
-  symlinkSync(checkout, join(root, 'resources/app'));
-  return { executablePath, env: { ...process.env, XDG_CONFIG_HOME: root }, chromiumSandbox: true };
+  const resources = join(root, 'resources');
+  const app = join(resources, 'app');
+  const version = '0.90.build261217';
+  await promisify(execFile)(process.execPath, [join(checkout, 'scripts/stage_desktop.mjs'), version, resources]);
+  assert.equal(JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')).version, version);
+  assert.deepEqual(readFileSync(join(resources, 'updates.pem')), readFileSync(join(checkout, 'scripts/updates.pem')));
+  for (const name of ['server/contract.py', 'server/contract_ts.py', 'riichi/servers.json',
+    'riichi/local/tests', 'riichi/frontend/src', 'riichi/frontend/dist/assets/entry.html', 'ui']) {
+    assert.equal(existsSync(join(app, 'miai', name)), false, name);
+  }
+  return { executablePath, env: { ...process.env, XDG_CONFIG_HOME: root, PYTHONPATH: app }, chromiumSandbox: true };
 }
 
 test('portable windows retain the installed origin while only the child receives traffic', { timeout: 30000 }, async t => {
   const root = mkdtempSync(join(checkout, 'node_modules/viewer-'));
   t.after(() => rmSync(root, { recursive: true }));
-  const options = portable(root);
+  const options = await portable(root);
   const data = join(root, 'Miai Riichi Preview/Miai');
   const drained = join(data, 'drained');
   const stores = buildSync({
@@ -144,4 +153,56 @@ test('portable windows retain the installed origin while only the child receives
   await occupy(first);
   assert.notEqual(await run(43), first);
   assert.deepEqual(connections, []);
+});
+
+test('a packaged service exit shows the entire error without the server and copies it as text', { timeout: 30000 }, async t => {
+  const root = mkdtempSync(join(checkout, 'node_modules/viewer-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const options = await portable(root);
+  const viewer = await _electron.launch(options);
+  const child = viewer.process();
+  const finished = once(child, 'exit');
+  try {
+    const page = await viewer.firstWindow();
+    await page.waitForSelector('.model-pair:visible');
+    await page.evaluate(() => { document.cookie = 'miai_lang=ja;path=/'; });
+    const opened = viewer.waitForEvent('window');
+    await page.evaluate(() => { void fetch('/exit', { method: 'POST' }).catch(() => {}); });
+    const popup = await opened;
+    await popup.locator('#copy').filter({ hasText: 'エラーをコピー' }).waitFor();
+    assert.equal(await popup.locator('html').getAttribute('lang'), 'ja');
+    assert.match(await popup.locator('p').innerText(), /75/);
+    const text = await popup.locator('textarea').inputValue();
+    assert.equal(text, readFileSync(join(root, 'Miai Riichi Preview/Miai/logs/desktop/last-crash.log'), 'utf8'));
+    assert.match(text, /Traceback[\s\S]*ValueError: 東 <test>[\s\S]*fixture review stopped[\s\S]*exited \(75\)/);
+    assert.ok(await popup.locator('textarea').evaluate(el => el.scrollHeight > el.clientHeight));
+    await popup.click('#copy');
+    await popup.locator('#copy').filter({ hasText: 'コピーしました' }).waitFor();
+    assert.equal(await viewer.evaluate(({ clipboard }) => clipboard.readText()), text);
+    await popup.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    assert.equal((await finished)[0], 1);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
+});
+
+test('a packaged launch failure before port assignment can still open its error window', { timeout: 15000 }, async t => {
+  const root = mkdtempSync(join(checkout, 'node_modules/viewer-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const options = await portable(root);
+  rmSync(join(root, 'resources/python/bin/python3'));
+  const viewer = await _electron.launch(options);
+  const child = viewer.process();
+  const finished = once(child, 'exit');
+  try {
+    const popup = await viewer.firstWindow();
+    await popup.waitForSelector('textarea');
+    await popup.waitForFunction(() => document.querySelector('textarea').value.includes('ENOENT'));
+    assert.equal(await popup.evaluate(() => typeof window.miaiDesktop), 'undefined');
+    assert.equal(await popup.locator('button').count(), 2);
+    await popup.evaluate(() => document.querySelector('#close').click());
+    assert.equal((await finished)[0], 1);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
 });

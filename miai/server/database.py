@@ -18,15 +18,13 @@
 
 from __future__ import annotations
 
-import asyncio
-from contextlib import asynccontextmanager, contextmanager
-from weakref import WeakValueDictionary
+from contextlib import AbstractAsyncContextManager, contextmanager
 from pathlib import Path
 import sqlite3
 import threading
-from typing import AsyncIterator, Iterator
+from typing import Iterator
 
-_operations: WeakValueDictionary[tuple[Path, str], asyncio.Lock] = WeakValueDictionary()
+from miai.server.operation_lock import exclusive_operation
 
 
 class Database:
@@ -43,13 +41,9 @@ class Database:
         with self.connection() as database:
             database.execute('PRAGMA journal_mode = WAL')
 
-    @asynccontextmanager
-    async def exclusive(self, key: str) -> AsyncIterator[None]:
-        """One viewer owns the data directory. Its workers share one event loop."""
-        identity = self.path, key
-        lock = _operations.setdefault(identity, asyncio.Lock())
-        async with lock:
-            yield
+    def exclusive(self, key: str) -> AbstractAsyncContextManager[None]:
+        """Serialize deliveries for one operation without holding a SQLite transaction."""
+        return exclusive_operation(self.path, key)
 
     def close(self) -> None:
         with self.lock:

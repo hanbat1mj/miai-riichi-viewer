@@ -14,22 +14,16 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Read the same day streams from the CLI and operator statistics."""
+"""Read the local Action API history, including archived days."""
 
 from __future__ import annotations
 
 import datetime as dt
 import gzip
 import json
-import os
-from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO, Iterator
-
-from miai.requests.record import REQUEST_ID
-from miai.requests.fields import project
-from miai.requests.file_cache import FileCache
 
 UTC = dt.timezone.utc
 
@@ -38,14 +32,9 @@ def day_of(t: float) -> str:
     return dt.datetime.fromtimestamp(t, UTC).date().isoformat()
 
 
-def stream_class(stream: str) -> str:
-    return stream.rsplit(".", 1)[-1]
-
-
 class RequestStore:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
-        self._files: FileCache[list[dict]] = FileCache()
 
     def paths(self, since: float, until: float) -> Iterator[Path]:
         first, last = day_of(since), day_of(until)
@@ -96,33 +85,6 @@ class RequestStore:
                     break
                 yield json.loads(line)
 
-    def projected(self, until: float, *, streams: dict[str, dict[str, float]], fields: tuple[str, ...]) -> list[dict]:
-        """Select routes with their own start times. Cache only the selected facts in unchanged closed days."""
-
-        kept, cached = [], set()
-        today = day_of(until)
-        starts = {name: {route: day_of(t) for route, t in routes.items()} for name, routes in streams.items()}
-        for path in self.paths(min(t for routes in streams.values() for t in routes.values()), until):
-            name = path.name.removesuffix(".gz").removesuffix(".jsonl")
-            routes = frozenset(route for route, day in starts.get(name, {}).items() if day <= path.parent.name)
-            if not routes:
-                continue
-
-            def load():
-                return [project(record, fields) for record in self.read_file(path) if record["route"] in routes]
-
-            if path.parent.name < today:
-                with self.open_stream(path) as source:
-                    stat = os.fstat(source.fileno())
-                    rows = self._files.read_revision(path, load,
-                        revision = (stat.st_size, stat.st_mtime_ns, fields, routes))
-                cached.add(path)
-            else:
-                rows = load()
-            kept.extend(record for record in rows if streams[name][record["route"]] <= record["t"] <= until)
-        self._files.retain(cached)
-        return kept
-
     def tails(self, since: float, until: float, offsets: dict[str, int], *, stream: str | None = None) -> Iterator[tuple[dict, str, int]]:
         """Read only records after each checkpoint's uncompressed byte offset."""
 
@@ -137,35 +99,3 @@ class RequestStore:
                     if not line.endswith(b"\n"):
                         break
                     yield json.loads(line), key, source.tell()
-
-    def joined(self, request_id: str, *, until: float) -> dict:
-        if REQUEST_ID.fullmatch(request_id) is None:
-            raise ValueError("Not a request id.")
-        start = float(request_id.split("-", 1)[0])
-        records = sorted((record for record in self.records(start - 1, until) if record.get("request_id") == request_id),
-                         key = lambda record: record["t"])
-        jobs = {record["refs"][field] for record in records if "refs" in record
-                for field in ("job", "review") if field in record["refs"] and record["refs"][field] is not None}
-        if jobs:
-            events = list(self.records(0, until, stream = "job"))
-            records.extend(record for record in events if record.get("job_id") in jobs)
-            records.sort(key = lambda record: record["t"])
-        return dict(request_id = request_id, records = records)
-
-    def bytes(self) -> list[dict]:
-        counts: dict[tuple[str, str], int] = defaultdict(int)
-        for day in self.root.iterdir():
-            if not day.is_dir():
-                continue
-            try:
-                dt.date.fromisoformat(day.name)
-            except ValueError:
-                continue
-            for path in day.iterdir():
-                if path.name.endswith((".jsonl", ".jsonl.gz")):
-                    stream = path.name.removesuffix(".gz").removesuffix(".jsonl")
-                    counts[day.name, stream_class(stream)] += path.stat().st_size
-        for path in (self.root / "blobs").glob("*/*.json.gz"):
-            stored = path.stat()
-            counts[day_of(stored.st_mtime), "blobs"] += stored.st_size
-        return [dict(day = day, **{"class": kind}, bytes = size) for (day, kind), size in sorted(counts.items())]

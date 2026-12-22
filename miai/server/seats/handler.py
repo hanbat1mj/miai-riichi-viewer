@@ -20,12 +20,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Callable, Generic, TypeVar
+from typing import Any, Callable, Generic, Protocol, TypeVar
 
-from miai.server.broker.messages import Message, PROBE
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import PROBE_HANDLER
 from miai.server.faults import Faults, place_here
-from miai.server.seats.admission import SeatAdmission, SeatStorageFull
+from miai.server.seats.admission import CacheEntry, SeatStorageFull
 from miai.server.seats.messages import SeatCapacityRefusal, SeatInputRefusal, SeatStaleRefusal, SeatUnknownRefusal
 from miai.server.seats.turns import Decisions
 
@@ -40,14 +41,28 @@ class SeatErrors:
 Call = TypeVar("Call")
 
 
+class SeatAccess(Protocol):
+    """The seat operations and counts shared by table and Action callers."""
+
+    capacity: int
+    external_capacity: int
+    caches: int
+
+    def held(self) -> dict[str, int]: ...
+    def cached(self) -> dict[str, int]: ...
+    def refusal(self, origin: str, seat_id: str) -> SeatCapacityRefusal | None: ...
+    def before_call(self, origin: str, seat_id: str) -> CacheEntry | SeatCapacityRefusal: ...
+    def after_call(self, origin: str, seat_id: str, entry: CacheEntry) -> None: ...
+
+
 class CompiledSeatHandler(ABC, Generic[Call]):
-    """One Riichi runtime admission and error boundary for both local calls and table deliveries."""
+    """Seat checks and error handling for local calls and table deliveries."""
 
     call_type: type[Call]
     kind: str
     fault_code: str
 
-    def __init__(self, seats: dict, *, admission: SeatAdmission, errors: SeatErrors,
+    def __init__(self, seats: dict, *, admission: SeatAccess, errors: SeatErrors,
                  faults: Faults, clock: Callable[[], float]) -> None:
         self.seats, self.clock = seats, clock
         self.admission, self.errors, self.faults = admission, errors, faults

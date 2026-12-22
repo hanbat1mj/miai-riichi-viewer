@@ -35,7 +35,7 @@ from miai.server.file_io import file_lock as lock_descriptor, publish, sync_dire
 from miai.riichi.review_store import REVIEW_ID, ReviewStore
 from miai.riichi.artifact_contract import FRAME_CONTRACT, ArtifactIdentity
 from miai.server.broker.jobs import JobTable
-from miai.server.broker.messages import Body
+from miai.server.broker.schemas import Body
 from miai.riichi.messages import FramesReference
 
 

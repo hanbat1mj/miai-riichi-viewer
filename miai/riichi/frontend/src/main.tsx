@@ -20,7 +20,6 @@ import App from './App';
 import { preloadTiles } from './board/Tile';
 import '@miai/ui/tokens.css';
 import '@miai/ui/chrome.css';
-import '@miai/ui/dashboard.css';
 import './styles.css';
 
 // Every tile face, fetched and decoded before a room needs it (the room also waits for them).

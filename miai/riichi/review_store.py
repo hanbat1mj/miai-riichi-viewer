@@ -345,9 +345,11 @@ class ReviewStore:
         return gone
 
 
+def review_archive(config: dict) -> ReviewStore:
+    keep = config["review_keep_days"]
+    return ReviewStore(Path(config["review_dir"]), keep_days = keep, index_days = keep)
+
+
 def review_stores(config: dict) -> dict[str, ReviewStore]:
     """The archive mapping shared by producers, workers and operator reads."""
-
-    keep = config["review_keep_days"]
-    main = ReviewStore(Path(config["review_dir"]), keep_days = keep, index_days = keep)
-    return dict.fromkeys((*REVIEW_QUEUES, "riichi.prepared.edit.v4"), main)
+    return dict.fromkeys((*REVIEW_QUEUES, "riichi.prepared.edit.v4"), review_archive(config))

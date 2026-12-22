@@ -45,7 +45,7 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     await page.waitForFunction(() => document.title === 'settings');
     assert.deepEqual(await page.evaluate(() => Object.keys(window.miaiDesktop).sort()), [
       'autoUpdate', 'cancelProbe', 'caption', 'checkUpdates', 'clearCache', 'downloadUpdate', 'gameLog', 'importGames',
-      'languages', 'library', 'models', 'onUpdates', 'openData', 'probe', 'saveComparisons', 'settings', 'tenhouSounds', 'updates',
+      'languages', 'library', 'models', 'onUpdates', 'openData', 'openRead', 'probe', 'saveComparisons', 'settings', 'tenhouSounds',
     ]);
     assert.deepEqual(await page.evaluate(() => window.miaiDesktop.languages),
       await app.evaluate(({ app }) => app.getPreferredSystemLanguages()));
@@ -53,7 +53,7 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
       const api = window.miaiDesktop;
       const stop = api.onUpdates(() => {});
       stop();
-      return [await api.updates(), await api.autoUpdate(true), await api.checkUpdates(), await api.downloadUpdate('app')];
+      return [await api.autoUpdate(true), await api.checkUpdates(), await api.downloadUpdate()];
     });
     for (const state of disabled) {
       assert.equal(state.status, 'unavailable');

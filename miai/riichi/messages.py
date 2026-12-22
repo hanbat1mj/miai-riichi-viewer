@@ -24,7 +24,7 @@ from typing import Literal, get_args
 from pydantic import Field, model_validator
 
 from miai.server.seats.messages import Resume
-from miai.server.broker.messages import Body, KindSchema, NO_SOURCE, Schemas
+from miai.server.broker.schemas import Body, KindSchema, NO_SOURCE, Schemas
 
 
 type ThreePlayerMode = Literal["first", "balanced", "avoid_third"]
@@ -49,8 +49,6 @@ class Kind(StrEnum):
     SIMULATION = "simulation.run"
     FETCH = "logs.fetch"
     EDIT_REVIEW = "edit.review"
-    RIICHILAB = "riichilab.game"
-    TENHOU = "tenhou.dispatch"
 
 
 class SeatStart(Body):
@@ -268,22 +266,6 @@ class PreparedRun(Body):
     events: list[dict] | None
 
 
-class RiichiLabGame(Body):
-    """One ranked RiichiLab game of one of our accounts (miai/riichi/riichilab.py): the profile its seats play,
-    and the account's ``riichilab_accounts.seq`` precondition; it is played only while that sequence still matches."""
-
-    account: str = Field(pattern = '^[a-z][a-z0-9-]*$')
-    profile: str
-    seq: int = Field(ge = 0)
-
-
-class TenhouDispatch(Body):
-    """One Tenhou private-room dispatch (miai/riichi/tenhou_dispatches.py): the dispatch id whose row in
-    ``tenhou_dispatches`` holds its room, seats, speed and resume state."""
-
-    id: str = Field(pattern = '^[0-9a-f]{32}$')
-
-
 class TableOpen(Body):
     mode: RoomMode
     length: Literal['single', 'east', 'south']
@@ -365,6 +347,4 @@ SCHEMAS = Schemas({
     Kind.SIMULATION.value: KindSchema(SimulationRun, 'review', NO_SOURCE),
     Kind.FETCH.value: KindSchema(LogsFetch, 'fetch', recorded_source),
     Kind.EDIT_REVIEW.value: KindSchema(PreparedRun, 'review', recorded_source),
-    Kind.RIICHILAB.value: KindSchema(RiichiLabGame, 'riichilab', NO_SOURCE),
-    Kind.TENHOU.value: KindSchema(TenhouDispatch, 'tenhou', NO_SOURCE),
 })

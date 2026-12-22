@@ -47,7 +47,7 @@ export const ja: ChromeStrings = {
   errorLogFetchResting: 'いまは雀魂から牌譜を受け取れません~ しばらくしてからもう一度お試しください~',
   errorLogUnreadable: 'この牌譜は記録の形式に誤りがあるようです qwq 読み込めませんでした',
   errorLogTooLong: 'この牌譜は長すぎるため解析できません。短い牌譜を選んでください。',
-  errorLogUnsupported: '検討できるのは赤ドラありの四人麻雀だけです。',
+  errorLogUnsupported: '検討のルールに合わない牌譜です。別の牌譜を選んでください。',
   errorReviewModeMismatch: '牌譜の人数に合うモードを選んでください。',
   errorLogNoRedFives: '赤ドラなしの牌譜には対応していません。赤ドラありの牌譜を選んでください。',
   errorLogNegativeScores: '持ち点がマイナスで始まる局は検討できません。',

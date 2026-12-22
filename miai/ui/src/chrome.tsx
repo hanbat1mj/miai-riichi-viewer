@@ -217,11 +217,10 @@ export function CloseButton(props: CloseButtonProps): JSX.Element {
 
 /** The live layout for a specified window, shrinking the whole preview to fit the debug page. */
 export function DebugCanvas(props: {
-  viewport: 'desktop' | { width: number; height: number; portrait: PortraitForm; scrolled: boolean };
+  viewport: 'desktop' | { width: number; height: number; portrait: PortraitForm };
   children: CanvasContent;
 }): JSX.Element {
   const frame = React.useRef<HTMLDivElement>(null);
-  const box = React.useRef<HTMLDivElement>(null);
   const viewport = props.viewport === 'desktop' ? DESKTOP_WINDOW : props.viewport;
   const layout = canvasLayout(props.viewport === 'desktop' ? 'none' : props.viewport.portrait, viewport, 0);
   const [scale, setScale] = React.useState(1);
@@ -233,13 +232,9 @@ export function DebugCanvas(props: {
     observer.observe(el);
     return () => observer.disconnect();
   }, [viewport.width]);
-  const scrolled = props.viewport !== 'desktop' && props.viewport.scrolled;
-  React.useLayoutEffect(() => {
-    if (scrolled) box.current!.scrollTop = box.current!.scrollHeight;
-  }, [scale, scrolled]);
   return (
     <div ref={frame} className="debug-canvas-frame">
-      <div ref={box} className={layout.portrait ? 'debug-canvas-box portrait' : 'debug-canvas-box'}
+      <div className={layout.portrait ? 'debug-canvas-box portrait' : 'debug-canvas-box'}
         style={{ width: viewport.width * scale, height: viewport.height * scale,
           '--canvas-scale': layout.scale * scale } as React.CSSProperties}>
         <ScaledCanvas className="debug-canvas" layout={{ ...layout, scale: layout.scale * scale }}>{props.children}</ScaledCanvas>

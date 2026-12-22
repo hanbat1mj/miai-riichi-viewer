@@ -22,13 +22,12 @@ for HTTP answers, ``miai.server.room_gateway`` for socket messages) and parse wh
 the pages' TypeScript are derived from them (``miai.server.contract``, ``miai.server.contract_ts``). Builders keep
 returning plain dicts.
 
-The parts every game shares are generic in what differs: a room message carries the game's seat and room types, the
-stats payload the game's own breakdown.
+Room messages carry the game's seat and room types.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Generic, Literal, TypedDict, TypeVar, Union, get_args
+from typing import Annotated, Generic, Literal, TypedDict, TypeVar, Union
 
 from pydantic import ConfigDict, Field, with_config
 
@@ -48,7 +47,6 @@ R = TypeVar("R")
 V = TypeVar("V")
 M = TypeVar("M")
 A = TypeVar("A")
-G = TypeVar("G")
 
 # ---- errors --------------------------------------------------------------------
 
@@ -166,268 +164,7 @@ class RoomAnswer(TypedDict, Generic[R]):
     room: R
 
 
-@with_config(FORBID)
-class BotPublic(TypedDict):
-    """The bot a room plays against, as rooms and replays name it."""
-
-    backend: str
-    version: str
-
-
-# ---- stats ---------------------------------------------------------------------
-
-type StatsRange = Literal["all", "30d", "7d"]
-type StatsVersion = Literal["current", "all"]
-
-
-@with_config(FORBID)
-class MeanCi(TypedDict):
-    mean: float | None
-    sem: float | None
-    ci95_low: float | None
-    ci95_high: float | None
-
-
-@with_config(FORBID)
-class PlayerWin(TypedDict):
-    hands: int
-    rate: float | None
-    ci95_low: float | None
-    ci95_high: float | None
-
-
-@with_config(FORBID)
-class SeriesPoint(TypedDict):
-    hand: int
-    value: float
-
-
-@with_config(FORBID)
-class Rolling(TypedDict):
-    window: int | None
-    points: list[SeriesPoint]
-
-
-@with_config(FORBID)
-class OutcomeShares(TypedDict):
-    miai_better: float | None
-    tie: float | None
-    miai_worse: float | None
-
-
-@with_config(FORBID)
-class Overview(TypedDict):
-    hands: int
-    sessions: int
-    players: int
-    first_ts: str | None
-    last_ts: str | None
-    hands_last_24h: int
-    sessions_last_24h: int
-    hands_last_7d: int
-    sessions_last_7d: int
-    hands_per_session_mean: float | None
-    hands_per_session_median: float | None
-    single_hand_session_share: float | None
-
-
-@with_config(FORBID)
-class Performance(TypedDict):
-    edge: MeanCi
-    edge_total: float
-    outcome_shares: OutcomeShares
-    player_win: PlayerWin
-    cumulative: list[SeriesPoint]
-    rolling: Rolling
-    # Exact per-hand edges and how often each came: ``[value, count]``.
-    edge_counts: list[tuple[float, int]]
-
-
-@with_config(FORBID)
-class DayCount(TypedDict):
-    date: str
-    hands: int
-    sessions: int
-
-
-@with_config(FORBID)
-class HourCount(TypedDict):
-    hour: str
-    hands: int
-    sessions: int
-
-
-@with_config(FORBID)
-class SessionBand(TypedDict):
-    label: str
-    sessions: int
-
-
-@with_config(FORBID)
-class Activity(TypedDict):
-    daily: list[DayCount]
-    hourly_7d: list[HourCount]
-    weekday_hour: list[list[int]]
-    session_lengths: list[SessionBand]
-
-
-@with_config(FORBID)
-class ModeStats(TypedDict, Generic[G]):
-    overview: Overview
-    performance: Performance
-    activity: Activity
-    game: G
-
-
-@with_config(FORBID)
-class ModeSummary(TypedDict):
-    key: str
-    label: str
-    hands: int
-
-
-@with_config(FORBID)
-class LeftOut(TypedDict):
-    """Hands scripts played in the range, counted nowhere else (miai/requests/visitors.py)."""
-
-    hands: int
-    sessions: int
-
-
-@with_config(FORBID)
-class LogSummary(TypedDict):
-    records: int
-    malformed_lines: int
-    last_record_ts: str | None
-    compute_ms: float
-
-
-@with_config(FORBID)
-class ServerSnapshot(TypedDict):
-    started_at: str
-    uptime_seconds: float
-    memory_rss_mb: float | None
-    memory_peak_mb: float
-
-
-@with_config(FORBID)
-class RoomsSnapshot(TypedDict):
-    rooms_in_memory: int
-    rooms_by_mode: dict[str, int]
-    live_sessions: int
-    connected_sockets: int
-    pending_bot_tables: int
-
-
-@with_config(FORBID)
-class LatencySnapshot(TypedDict):
-    count: int
-    window: int
-    mean_ms: float | None
-    p50_ms: float | None
-    p90_ms: float | None
-    p99_ms: float | None
-    max_ms: float | None
-    per_minute_15m: float
-
-
-@with_config(FORBID)
-class BotHands(TypedDict):
-    resident: int
-    capacity: int
-    rebuilt: int
-
-
-@with_config(FORBID)
-class LocalPlayers(TypedDict):
-    """The players an in-process backend holds."""
-
-    held: int
-    capacity: int
-
-
-@with_config(FORBID)
-class SeatsByOrigin(TypedDict):
-    external: int
-    internal: int
-
-
-@with_config(FORBID)
-class SeatPlayers(TypedDict):
-    """The players the seat workers hold, as their last probe answered."""
-
-    capacity: int
-    held: int
-    held_by_origin: SeatsByOrigin
-    external_capacity: int
-    caches: int
-    cached_by_origin: SeatsByOrigin
-
-
-@with_config(FORBID)
-class PlayersUnknown(TypedDict):
-    error: Literal["unavailable", "malformed"]
-
-
-@with_config(FORBID)
-class QueryDay(TypedDict):
-    calls: int | None
-    addresses: int | None
-    answered: int | None
-    followed: int | None
-    departed: int | None
-
-
-@with_config(FORBID)
-class ActionTraffic(TypedDict):
-    scope: Literal["queries_since_process_start"]
-    uptime_seconds: float
-    pending: int
-    players: LocalPlayers | SeatPlayers | PlayersUnknown
-    completed: int
-    invalid_infosets: int
-    failed: int
-    queue_rejections: int
-    cancelled: int
-    mean_response_seconds: float | None
-    latency: LatencySnapshot
-    last_24h: QueryDay
-
-
-@with_config(FORBID)
-class MatchLogSnapshot(TypedDict):
-    configured: bool
-    size_bytes: int | None
-    modified_at: str | None
-
-
-@with_config(FORBID)
-class SystemSnapshot(TypedDict):
-    """The live technical panel of one server process; it resets on restart."""
-
-    server: ServerSnapshot
-    rooms: RoomsSnapshot
-    bot_decisions: LatencySnapshot
-    bot_hands: BotHands | None
-    action_api: ActionTraffic
-    match_log: MatchLogSnapshot
-
-
-@with_config(FORBID)
-class StatsPayload(TypedDict, Generic[G]):
-    """``GET /api/stats``: the match-log dashboard for a range and bots, and the process's technical panel."""
-
-    generated_at: str
-    range: StatsRange
-    ranges: list[StatsRange]
-    version: StatsVersion
-    versions: list[StatsVersion]
-    unit: str
-    modes: list[ModeSummary]
-    by_mode: dict[str, ModeStats[G]]
-    left_out: LeftOut
-    log: LogSummary
-    system: SystemSnapshot
+# ---- page problems -------------------------------------------------------------
 
 
 PageProblemKind = Literal["render", "error", "rejection", "unavailable"]
@@ -452,11 +189,7 @@ class PageProblemAnswer(TypedDict):
     recorded: Literal[True]
 
 
-STATS_RANGES: tuple[str, ...] = get_args(StatsRange.__value__)
-STATS_VERSIONS: tuple[str, ...] = get_args(StatsVersion.__value__)
-
-# What @miai/ui reads of every game's contract, by the names it reads them by: written to
-# miai/ui/src/generated/sharedContract.ts.
+# The declarations Viewer shares with @miai/ui.
 SHARED_TYPES: dict[str, object] = dict(
     ErrorEnvelope = ErrorEnvelope,
     Hello = Hello,
@@ -465,26 +198,19 @@ SHARED_TYPES: dict[str, object] = dict(
     SocketRefusal = SocketRefusal,
     PageProblem = PageProblem,
     PageProblemAnswer = PageProblemAnswer,
-    # Every game's payload, its own breakdown left open.
-    StatsPayload = StatsPayload[Any],
 )
 SHARED_CONSTANTS: dict[str, tuple[str, ...]] = dict(
     player_error_codes = PLAYER_ERROR_CODES,
     fatal_socket_error_codes = FATAL_SOCKET_ERROR_CODES,
-    stats_ranges = STATS_RANGES,
-    stats_versions = STATS_VERSIONS,
 )
 
 
 __all__ = [
     "Action",
-    "ActionTraffic",
-    "BotPublic",
     "ErrorDetail",
     "ErrorEnvelope",
     "FORBID",
     "Hello",
-    "ModeStats",
     "MoveRefusal",
     "OutdatedRefusal",
     "PageProblem",
@@ -497,12 +223,6 @@ __all__ = [
     "RoomMessage",
     "SHARED_CONSTANTS",
     "SHARED_TYPES",
-    "STATS_RANGES",
-    "STATS_VERSIONS",
     "SocketRefusal",
     "StateMessage",
-    "StatsPayload",
-    "StatsRange",
-    "StatsVersion",
-    "SystemSnapshot",
 ]

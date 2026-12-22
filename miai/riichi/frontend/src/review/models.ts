@@ -45,9 +45,9 @@ type Unfinished = { state: 'pending'; progress: Queued | Running | null } | { st
 export type ModelChoice = ReadyModel | (Choice & Unfinished & { review: null });
 
 export interface ModelReviews {
-  /** The main record owns the seat labels, even when a comparison reuses a table result; until it is there, the model
+  /** The main record owns the seat labels and original link, even when comparing models. Until it is ready, the model
    *  shown in its place does (the same game and seat). */
-  seating: Pick<Review, 'names' | 'seat' | 'miai_seats'>;
+  seating: Pick<Review, 'names' | 'seat' | 'miai_seats' | 'branch' | 'edited'>;
   choices: ModelChoice[];
   current: ReadyModel;
   /** A full record or an editor position can be submitted to another model. */

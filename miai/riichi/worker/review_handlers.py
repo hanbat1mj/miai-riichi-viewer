@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Review and simulation compute callbacks; RabbitMQ owns delivery and scheduling."""
+"""Review and simulation compute callbacks for queued work."""
 
 from collections import Counter, deque
 import base64
@@ -26,7 +26,7 @@ from typing import Callable, cast
 from riichi_runtime.game.mjai_history import OwnDraws
 
 from miai.riichi.artifact_contract import pool_identity
-from miai.riichi.modes import bot_for
+from miai.riichi.modes import bot_for, catalog_revision
 from miai.riichi.prepare_inputs import GENERAL, PrepareInputs, content_id
 from miai.riichi.worker.prepared_store import FramesIdentityMismatch, InvalidFrames, PreparedStore
 from miai.riichi.worker.import_log import unanswered
@@ -38,7 +38,8 @@ from miai.riichi.reviews import Reviewer, SimulationJob, review_payload
 from miai.riichi.pool_descriptor import review_paces
 from miai.server.broker.jobs import JobTable, Stage
 from miai.riichi.messages import REVIEW_QUEUE, SIMULATION_QUEUE, Kind, PreparedRun, SimulationRun
-from miai.server.broker.messages import PROBE, Message
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import Completed, DurableHandler, Handler, PROBE_HANDLER, StagedHandler, Transfer, body_evidence
 from miai.server.errors import PlayerError
 from miai.server.faults import Faults
@@ -76,7 +77,7 @@ class ReviewHandlers:
         self.record_state()
 
     def revision(self, id: str, players: int, mode: str) -> str:
-        return self.models[str(players)][bot_for(players, mode)]
+        return catalog_revision(players, mode, self.models)
 
     def simulation_result(self, message: Message) -> str:
         body = cast(SimulationRun, message.body).simulate

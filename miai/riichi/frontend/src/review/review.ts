@@ -132,19 +132,42 @@ export type TenhouLog = {
   log: unknown[];
 };
 
-/** A compact three-seat round puts the result in slot 13. In the padded
- *  format the three fields of the fourth seat are empty. */
-export function logPlayers(log: TenhouLog): Players {
-  let three = 0, four = 0;
-  for (const round of log.log) {
-    if (!Array.isArray(round)) continue;
-    if (round.length === 13 || round.length === 14 || typeof round[13] === 'string') three++;
-    else if (round.length === 16 || round.length === 17 || typeof round[16] === 'string') {
-      if (round.slice(13, 16).every(field => Array.isArray(field) && !field.length)) three++;
-      else four++;
-    }
+/** Match recorded_fields and tenhou_deal. A flat result begins at the first string after the seat slots.
+ *  An incomplete hand can identify a table, but an unreadable deal cannot outvote a readable one. */
+function dealtPlayers(round: unknown): Players | null {
+  if (!Array.isArray(round) || !Array.isArray(round[1])) return null;
+  const fields = typeof round[13] === 'string' ? 14 : typeof round[16] === 'string' ? 17 : round.length;
+  if (fields !== 13 && fields !== 14 && fields !== 16 && fields !== 17) return null;
+  const players = fields <= 14 || round.slice(13, 16).every(slot => Array.isArray(slot) && !slot.length) ? 3 : 4;
+  const scores = round[1];
+  if (scores.length !== players && !(players === 3 && scores.length === 4 && scores[3] === 0)) return null;
+  for (let seat = 0; seat < players; seat++) {
+    const deal = round[4 + 3 * seat];
+    if (!Array.isArray(deal) || (deal.length !== 13 && deal.length !== 14)) return null;
   }
-  return three > four ? 3 : 4;
+  return players;
+}
+
+/** As in tenhou_table, a declaration needs a matching deal. Otherwise use the majority of readable deals.
+ *  When there is no table to select, leave the player's table setting alone. */
+export function logPlayers(log: TenhouLog | null): Players | null {
+  if (log === null) return null;
+  const deals = { 3: 0, 4: 0 };
+  for (const round of log.log) {
+    const players = dealtPlayers(round);
+    if (players !== null) deals[players]++;
+  }
+  const disp = log.rule?.disp;
+  if (typeof disp === 'string') {
+    if (disp.includes('三')) return deals[3] ? 3 : null;
+    if (disp.includes('四人')) return deals[4] ? 4 : null;
+  }
+  if ('ratingc' in log) {
+    if (log.ratingc === 'PF3') return deals[3] ? 3 : null;
+    if (log.ratingc === 'PF4') return deals[4] ? 4 : null;
+  }
+  if (deals[3] === deals[4]) return null;
+  return deals[3] > deals[4] ? 3 : 4;
 }
 
 const VIEWER_LINK = /(?<![\w./])(?:https?:\/\/)?(?:www\.)?tenhou\.net\/[^\s#]*#json=/i;

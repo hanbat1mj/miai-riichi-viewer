@@ -26,10 +26,19 @@ import { HIDDEN, kindOf, removePlayed, sortTiles } from './tiles.js';
 import { ACROSS, LEFT, placeOf, seatsOf, windOf } from './seats.js';
 import { liveWall, rulesFor } from './rules.js';
 
+/** Events and table steps contain only record data. Each edit and replay step owns its nested arrays. */
+function snapshot<T>(value: Readonly<T>): T {
+  return JSON.parse(JSON.stringify(value));
+}
+
+export function copyEvents(events: readonly MjaiEvent[]): MjaiEvent[] {
+  return snapshot<MjaiEvent[]>(events);
+}
+
 /** One viewing seat's record, shared by the editor, its analysis and the live debug frames.
  * Public plays and hand-end reveals stay known; other concealed sources and private observations do not. */
 export function viewerHistory(events: readonly MjaiEvent[], seat: number): MjaiEvent[] {
-  const record: MjaiEvent[] = JSON.parse(JSON.stringify(events));
+  const record = copyEvents(events);
   return record.map(event => {
     if (event.type === 'start_kyoku') event.tehais = event.tehais!.map((hand, owner) => owner === seat ? hand : hand!.map(() => HIDDEN));
     if (event.type === 'tsumo' && event.actor !== seat) event.pai = HIDDEN;
@@ -264,7 +273,7 @@ export function replay(events: readonly MjaiEvent[]): Replay {
     s.actor = actor;
     s.turn = turn;
     s.word = word;
-    steps.push(structuredClone(s));
+    steps.push(snapshot(s));
   };
   const pushPlay = (word: Word | null = null): void => {
     const s = need();
@@ -299,8 +308,7 @@ export function replay(events: readonly MjaiEvent[]): Replay {
         };
         sideways = each(() => false);
         opening = [...state.scores];
-        // The dealer is dealt fourteen: the deal is no step of its own. A hand opens on what follows it, in every log and
-        // every live table's step the dealer's first draw, so on fourteen tiles and 69 left, never on 70.
+        // A hand opens on the dealer's first draw in both logs and live games. The deal has no step of its own.
         hands.push({ bakaze: state.bakaze, kyoku: state.kyoku, honba: state.honba, start: steps.length, result: null, deltas: null });
         break;
       }

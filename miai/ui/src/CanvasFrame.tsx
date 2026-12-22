@@ -20,7 +20,7 @@ import type { CanvasLayout, PortraitForm } from './canvasLayout';
 
 export type CanvasContent = React.ReactNode | ((layout: CanvasLayout) => React.ReactNode);
 
-/** The footprint reserves the scaled dimensions because transforms alone do not size a scroll area. */
+/** The footprint reserves the scaled dimensions because a transform alone takes no room in the layout. */
 export function ScaledCanvas(props: { layout: CanvasLayout; className: string; children: CanvasContent }): JSX.Element {
   const { layout, children } = props;
   return (
@@ -37,7 +37,7 @@ export function ScaledCanvas(props: { layout: CanvasLayout; className: string; c
 export const CanvasCaption = React.createContext(0);
 
 /** Tables fit a 1280×720 canvas. In taller windows Riichi review, branch and editor pages use
- * a 656px canvas at window width, scrolling when their content is taller than the window. */
+ * a 656px canvas at window width, or narrower where the window is too short for its height. */
 export function CanvasFrame(props: { portrait: PortraitForm; children: CanvasContent }): JSX.Element {
   const caption = React.useContext(CanvasCaption);
   const [size, setSize] = React.useState(DESKTOP_WINDOW);

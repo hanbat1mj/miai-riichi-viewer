@@ -14,23 +14,34 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Open a game log directly or through the configured HTTP proxy."""
+"""Keep ownership of accepted work until it has settled."""
 
 from __future__ import annotations
 
-import urllib.parse
-import urllib.request
+import asyncio
+from typing import Any, Callable, TypeVar
+
+T = TypeVar("T")
 
 
-class _RelayHandler(urllib.request.ProxyHandler):
-    def proxy_open(self, request: urllib.request.Request, proxy: str, scheme: str) -> None:
-        # ProxyHandler's default calls proxy_bypass even for an explicit mapping.
-        # This HTTP relay is the route, independently of no_proxy and the OS.
-        request.set_proxy(urllib.parse.urlsplit(proxy).netloc, "http")
+async def run_threaded(fn: Callable[..., T], /, *args: Any) -> T:
+    """Finish accepted thread work before propagating cancellation to its caller."""
+
+    return await finish_on_cancel(asyncio.create_task(asyncio.to_thread(fn, *args)))
 
 
-def relay_opener(proxy: str | None) -> urllib.request.OpenerDirector:
-    """Use only the configured HTTP relay, or a direct route when none is configured."""
-
-    handler = _RelayHandler(dict(http = proxy, https = proxy)) if proxy is not None else urllib.request.ProxyHandler({})
-    return urllib.request.build_opener(handler)
+async def finish_on_cancel(worker: asyncio.Future[T]) -> T:
+    """Keep the operation alive through disconnect and shutdown, then propagate cancellation."""
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        while not worker.done():
+            try:
+                await asyncio.wait((worker,))
+            except asyncio.CancelledError:
+                continue
+        if not worker.cancelled():
+            # Retrieve the abandoned outcome so a failure is not
+            # reported as an unretrieved task exception.
+            worker.exception()
+        raise

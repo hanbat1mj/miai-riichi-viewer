@@ -24,7 +24,6 @@ from typing import cast
 from riichi_runtime.game.prepared_review import PreparedReview
 from riichi_runtime.game.recording import UnjudgedSpan
 from riichi_runtime.game.review import prepare_review
-from riichi_runtime.game.table_rules import tenhou_table
 from riichi_runtime.game.tenhou6 import TenhouGame
 
 from miai.riichi.frames import event_rules
@@ -34,13 +33,14 @@ from miai.riichi.worker.edits import prepare as prepare_edit
 from miai.riichi.prepare_inputs import GENERAL, INTERACTIVE, PrepareInputs
 from miai.riichi.worker.prepared_store import FramesIdentityMismatch, InvalidFrames, PreparedStore
 from miai.riichi.worker.stage_messages import DESTINATIONS, EDIT, edited_game, input_game, prepared_body
-from miai.riichi.review_requests import IMPORT_SOURCES, PASTED, check_analysis_size, recorded_fields
+from miai.riichi.review_requests import IMPORT_SOURCES, PASTED, check_analysis_size, review_players
 from miai.riichi import reviews
 from miai.server.broker.commands import Commands
 from miai.server.broker.jobs import Stage
 from miai.riichi.messages import CheckedPosition, EditReview, Kind, PrepareCheck, PrepareRun
-from miai.server.broker.messages import PROBE, Message
-from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, StagedHandler, Transfer, body_evidence
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
+from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, StagedHandler, StoredTransfer, Transfer, body_evidence
 from miai.server.errors import PlayerError
 from miai.server.faults import place_of
 
@@ -79,7 +79,7 @@ class PrepareHandlers:
         self.frames.remove(id)
         self.inputs.remove(id)
 
-    def stored_transfer(self, message: Message) -> Transfer | None:
+    def stored_transfer(self, message: Message) -> StoredTransfer | None:
         body = cast(PrepareRun, message.body)
         row = self.inputs.jobs.get(message.message_id)
         if row['final_destination'] != body.target:
@@ -87,19 +87,19 @@ class PrepareHandlers:
         if row['state'] != 'queued':
             return None
         request = body.request
-        if isinstance(request, EditReview):
-            players = len(request.events[1]['scores'])
-        else:
-            rules = tenhou_table(recorded_fields(request.log))
-            if rules is None:
-                return None
-            players = rules.players
+        players = review_players(request)
+        if players is None:
+            return None
         try:
-            reference, prepared = self.frames.read(message.message_id, seat = request.seat,
+            reference, _ = self.frames.read(message.message_id, seat = request.seat,
                 bot = self.projection_bot(message.message_id, request.mode, players))
         except (InvalidFrames, FramesIdentityMismatch):
             return None
-        return self.forward(message, body, self.read(body), reference, self.completion(body))
+
+        def restore() -> Transfer:
+            return self.forward(message, body, self.read(body), reference, self.completion(body))
+
+        return StoredTransfer(restore)
 
     def read(self, body: PrepareRun) -> TenhouGame:
         game = input_game(body)

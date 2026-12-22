@@ -21,7 +21,7 @@ import { modesFor } from '../review/review.js';
  * `#d=` and the position as JSON, deflated (the browser's CompressionStream) and in base64url. The part after `#` never
  * reaches the server: the page reads it back by itself. What comes back is checked to be a position before use. */
 
-import { readHistory } from './record.js';
+import { playersOf, readHistory } from './record.js';
 import type { Position } from './editor.js';
 
 const PREFIX = '#d=';
@@ -42,9 +42,16 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(binary, c => c.charCodeAt(0));
 }
 
+// A shared position has seat labels only. Keep the source review on the open table, outside the link.
+// Apply the same boundary when opening a link, before any automatic position check sends the events.
+function sharedPosition({ seat, east, mode, events }: Position) {
+  const names = ['A', 'B', 'C', 'D'].slice(0, playersOf(events));
+  return { seat, east, mode, source: null, events: [{ ...events[0], names }, ...events.slice(1)] };
+}
+
 /** The address's `#` part for a position. */
 export async function encodeLink(position: Position): Promise<string> {
-  const json = new TextEncoder().encode(JSON.stringify({ seat: position.seat, east: position.east, mode: position.mode, source: position.source, events: position.events }));
+  const json = new TextEncoder().encode(JSON.stringify(sharedPosition(position)));
   return PREFIX + toBase64Url(await pipe(json, new CompressionStream('deflate-raw')));
 }
 
@@ -69,5 +76,6 @@ export async function decodeLink(hash: string): Promise<Position | null> {
     && p.events[p.events.length - 1]?.tehai_seat === p.seat && isTiles(p.events[p.events.length - 1]?.tehai);
   if (!ok) throw new Error('The address holds no editor position.');
   // What the play implies is kept as every edit keeps it.
-  return readHistory(p.events!, p as Position);
+  const shared = sharedPosition(p as Position);
+  return readHistory(shared.events, shared);
 }

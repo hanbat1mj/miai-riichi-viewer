@@ -27,6 +27,7 @@ import { Tile } from '../board/Tile';
 import type { TileSize } from '../board/Tile';
 
 export type AnalysisSide = 'defence' | 'attack';
+export type AnalysisArea = AnalysisSide | 'decision';
 const ZOOM_GAP = 4; // room units between a row and its zoom
 /** What a panel shows enlarged of one row: one of its three groups, or with none the row as a whole, its chances summed. */
 export interface ZoomGroup {
@@ -57,15 +58,15 @@ function RowHead(props: { row: AnalysisRow; size?: TileSize }): JSX.Element {
 }
 
 /** A viewer's independent switches. Storage can be blocked; the choice still lasts for this page. */
-export function useAnalysisVisibility(initial?: boolean): [Record<AnalysisSide, boolean>, (side: AnalysisSide, on: boolean) => void] {
+export function useAnalysisVisibility(initial?: boolean): [Record<AnalysisArea, boolean>, (side: AnalysisArea, on: boolean) => void] {
   const [shown, setShown] = React.useState(() => {
-    if (initial !== undefined) return { defence: initial, attack: initial };
+    if (initial !== undefined) return { defence: initial, attack: initial, decision: initial };
     try {
       const saved = JSON.parse(localStorage.getItem('riichi-review-analysis') ?? '{}');
-      return { defence: saved.defence !== false, attack: saved.attack !== false };
-    } catch { return { defence: true, attack: true }; }
+      return { defence: saved.defence !== false, attack: saved.attack !== false, decision: saved.decision !== false };
+    } catch { return { defence: true, attack: true, decision: true }; }
   });
-  const change = (side: AnalysisSide, on: boolean) => setShown(previous => {
+  const change = (side: AnalysisArea, on: boolean) => setShown(previous => {
     const next = { ...previous, [side]: on };
     try { localStorage.setItem('riichi-review-analysis', JSON.stringify(next)); } catch { /* page preference only */ }
     return next;
@@ -87,14 +88,15 @@ export function useOddsVisibility(initial?: boolean): [boolean, (on: boolean) =>
 }
 
 export function AnalysisPanel(props: {
-  side: AnalysisSide; rows: AnalysisRow[]; count: number; shown: boolean; onShown: (on: boolean) => void;
+  side: AnalysisSide; rows: AnalysisRow[]; count: number; enabled: boolean; peeking: boolean; onShown: (on: boolean) => void;
   hover: ReviewHover | null; onHover: (hover: ReviewHover | null) => void; onPoint: (pointed: { index: number | null } | null) => void;
   pointed: { side: AnalysisSide; index: number | null } | null; onZoom: (group: ZoomGroup | null) => void;
   /** Per column, whether anyone sits there: a three-player table leaves one defence column blank. */
   seated: readonly boolean[];
 }): JSX.Element {
   const t = useStrings(strings);
-  const { side, rows, shown } = props;
+  const { side, rows } = props;
+  const shown = props.enabled || props.peeking;
   const attack = side === 'attack';
   const visible = shownRows(rows, props.count, props.hover?.key);
   const labels = attack ? [t.riichi, t.dama, t.called] : [t.previousSeat, t.oppositeSeat, t.nextSeat];
@@ -118,7 +120,7 @@ export function AnalysisPanel(props: {
           <colgroup>{cells(<col className="tile" />, <><col /><col /><col /></>)}</colgroup>
           <thead><tr>{cells(
             <th scope="col" className="head"><label className="od-switch">
-              <input type="checkbox" checked={shown} aria-label={attack ? t.showAttack : t.showDefence}
+              <input type="checkbox" checked={props.enabled} aria-label={attack ? t.showAttack : t.showDefence}
                 onChange={e => { props.onShown(e.target.checked); leave(); }} />
               <span className="hand-sort-switch" aria-hidden="true" />
               <span>{attack ? t.switchAttack : t.switchDefence}</span>

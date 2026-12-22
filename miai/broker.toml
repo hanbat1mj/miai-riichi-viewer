@@ -14,155 +14,97 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-[broker]
-user = "miai"
-vhost = "miai"
-management_port = 15672
-prometheus_port = 15692
-epmd_port = 4369
-connection_wait_seconds = 10
-
 [queues."riichi.prepare.interactive.v5"]
 game = "riichi"
 fault_code = "review_failed"
-exchange = "work"
-max_length = 68
 application_limit = 3
 wire_limit = 20
-delivery_limit = 40
-consumer_timeout = 1020
 watchdog_floor = 3
 
 [queues."riichi.prepare.v4"]
 game = "riichi"
 fault_code = "review_failed"
-exchange = "work"
-max_length = 131
 application_limit = 3
 wire_limit = 20
-delivery_limit = 40
-consumer_timeout = 1020
 watchdog_floor = 3
 
 [queues."riichi.prepared.v4"]
 game = "riichi"
 fault_code = "review_failed"
-exchange = "work"
-max_length = 68
 application_limit = 3
 wire_limit = 20
-delivery_limit = 40
-consumer_timeout = 1020
 watchdog_floor = 61
 admission_limit = 64
 
 [queues."riichi.prepared.simulation.v3"]
 game = "riichi"
 fault_code = "review_failed"
-exchange = "work"
-max_length = 68
 application_limit = 3
 wire_limit = 20
-delivery_limit = 40
-consumer_timeout = 1020
 watchdog_floor = 61
 
 [queues."riichi.prepared.edit.v4"]
 game = "riichi"
 fault_code = "review_failed"
-exchange = "work"
-max_length = 68
 application_limit = 3
 wire_limit = 20
-delivery_limit = 40
-consumer_timeout = 1020
 watchdog_floor = 61
 admission_limit = 64
 
 [queues."riichi.seat.v3"]
 game = "riichi"
 fault_code = "local_seat_failed"
-exchange = "work"
-max_length = 64
 application_limit = 3
 wire_limit = 20
-delivery_limit = 40
-consumer_timeout = 120
 watchdog_floor = 20
 
 [queues."riichi.fetch.v2"]
 game = "riichi"
 fault_code = "log_fetch_failed"
-exchange = "work"
-max_length = 16
 application_limit = 3
 wire_limit = 20
-delivery_limit = 40
-consumer_timeout = 120
 watchdog_floor = 60
 
 [queues."riichi.table.cmd.v4"]
 game = "riichi"
 fault_code = "table_stopped"
-exchange = "work"
-max_length = 64
 application_limit = 3
 wire_limit = 20
-delivery_limit = 40
-consumer_timeout = 120
 watchdog_floor = 60
 
 [pools.prepare]
 queues = ["riichi.prepare.interactive.v5", "riichi.prepare.v4"]
-processes = 1
 prefetch = 1
 slots = 1
 threads = 1
-cpus = [6, 7]
-cpu_weight = 500
 
 [pools.review]
 queues = ["riichi.prepared.v4", "riichi.prepared.simulation.v3"]
 shared_slots = true
-processes = 1
 prefetch = 1
 slots = 1
 threads = 4
-cpus = []
-cpu_weight = 100
 
 [pools.edit]
 queues = ["riichi.prepared.edit.v4"]
-processes = 1
 prefetch = 1
 slots = 1
 threads = 2
-cpus = []
-cpu_weight = 500
 
 [pools.seat]
 queues = ["riichi.seat.v3"]
-processes = 2
 prefetch = 1
 slots = 1
 threads = 2
-cpus = []
-cpu_weight = 1000
 
 [pools.fetch]
 queues = ["riichi.fetch.v2"]
-processes = 1
 prefetch = 4
 slots = 4
 threads = 1
-cpus = [6, 7]
-cpu_weight = 100
 
 [pools.table]
 queues = ["riichi.table.cmd.v4"]
-processes = 1
 prefetch = 32
 slots = 32
 threads = 2
-cpus = []
-cpu_weight = 500

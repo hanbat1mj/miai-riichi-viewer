@@ -15,3 +15,6 @@
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
 """Local HTTP and table services."""
+
+GAMES: tuple[str, ...] = ("riichi",)
+CONTRACT_OWNERS = GAMES

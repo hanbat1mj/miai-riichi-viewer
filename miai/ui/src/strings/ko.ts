@@ -50,7 +50,7 @@ export const ko: ChromeStrings = {
   errorLogFetchResting: '지금은 작혼에서 패보를 받을 수 없습니다~ 잠시 뒤에 다시 시도해 주세요~',
   errorLogUnreadable: '패보 형식이 잘못된 것 같습니다 qwq 읽을 수 없습니다',
   errorLogTooLong: '패보가 너무 길어 분석할 수 없습니다. 더 짧은 패보를 선택해 주세요.',
-  errorLogUnsupported: '아카도라가 있는 4인 마작만 복기할 수 있습니다.',
+  errorLogUnsupported: '복기 룰에 맞지 않는 패보입니다. 다른 패보를 고르세요.',
   errorReviewModeMismatch: '패보 인원수에 맞는 모드를 선택해 주세요.',
   errorLogNoRedFives: '아카도라가 없는 패보입니다. 아카도라가 있는 패보를 사용해 주세요.',
   errorLogNegativeScores: '마이너스 점수로 시작하는 국은 복기할 수 없습니다.',

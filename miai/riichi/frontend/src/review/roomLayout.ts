@@ -20,21 +20,43 @@ export const DEFENCE_ROWS = 14;
 const MIN_ROWS = 3;
 const TABLE = 688;
 const EDGES = 8 * 2;
-const GAP = 20;
 const LINE = 45;
-const NAV = 5 * LINE + 8; // five button lines, padding and rule
-const PANEL_FRAME = 2;
-const CARD = TABLE - PANEL_FRAME - ((REVIEW_ATTACK_ROWS + 1) * LINE + 6) - NAV; // what remains in the desktop right column
-const BELOW_TABLE = EDGES + TABLE + GAP;
-const TIMELINE = 64; // portrait: the marks' names over the bar
+const NAV = 4 * LINE + 8; // four button lines, padding and rule
+const REVIEW_NAV = NAV + LINE; // a review's fifth line of buttons
+const TIMELINE = 64; // a portrait review's game bar under the table, the marks' names over it
+// Under a portrait table the panels stand against it and against each other, a column a box, ruled where two meet.
+// Both columns keep one grid of lines from the table down, so their rules meet across the rule between them: the card
+// is two lines with the rule under it, the attack panel a whole count of lines and the 6px it keeps under its last
+// row's rule, as on the desktop, the controls last.
+const BELOW_TABLE = EDGES + TABLE;
+const RULE = 1;
+const FOOT = NAV + RULE; // the controls and the column's own edge
+const PORTRAIT_CARD = 2 * LINE - RULE;
+const ATTACK_FOOT = 6;
+// A review, not an editor's analysis, has the game bar under the table and a fifth line of buttons.
+const footOf = (review: boolean) => (review ? REVIEW_NAV : NAV) + RULE;
+const attackLines = (height: number, review: boolean) =>
+  Math.floor((height - BELOW_TABLE - (review ? TIMELINE : 0) - ATTACK_FOOT - footOf(review)) / LINE);
 
-export const REVIEW_PORTRAIT = { desktopExtra: 48, minHeight: BELOW_TABLE + TIMELINE + GAP + NAV + GAP + PANEL_FRAME + (MIN_ROWS + 1) * LINE };
-export const EDITOR_PORTRAIT = { height: BELOW_TABLE + TABLE };
-export const portraitReviewTracks = `${TABLE}px ${TIMELINE}px ${CARD}px minmax(0, 1fr) ${NAV}px`;
+/** A landscape review is the game bar taller than the standard canvas. */
+export const REVIEW_PORTRAIT = { desktopExtra: 48, minHeight: BELOW_TABLE + TIMELINE + (MIN_ROWS + 1) * LINE + ATTACK_FOOT + footOf(true), step: LINE };
+export const portraitReviewTracks = (height: number, review = false) => [
+  `${TABLE}px`, ...(review ? [`${TIMELINE}px`] : []), `${PORTRAIT_CARD}px`,
+  `${attackLines(height, review) * LINE + ATTACK_FOOT - PORTRAIT_CARD}px`, `${footOf(review)}px`].join(' ');
 
-export function roomRows(layout: { height: number; portrait: boolean }) {
-  if (!layout.portrait) return { attack: REVIEW_ATTACK_ROWS, defence: DEFENCE_ROWS };
-  const available = layout.height - BELOW_TABLE - TIMELINE - GAP - GAP - PANEL_FRAME;
-  // The first whole line is the panel head.
-  return { attack: Math.floor((available - NAV) / LINE) - 1, defence: Math.floor((available - CARD) / LINE) - 1 };
+// A portrait editor's two columns are each ruled in three: a line (the status, the tabs' switch); the open tab's half,
+// six of the palette's ten lines on the left and four on the right; then two lines of declarations on the left and
+// the controls' four on the right. Nine lines each. The column is as tall as the review's own tracks under the table
+// for five lines, so the analysis of a position keeps the controls where the editor has them.
+export const PALETTE_LINES = 10;
+export const PALETTE_SPLIT = 6;
+const COLUMN = (1 + PALETTE_LINES - PALETTE_SPLIT) * LINE + ATTACK_FOOT + FOOT; // the first line holds its own rule; 3 over the palette's first line and under its last
+export const EDITOR_PORTRAIT = { height: BELOW_TABLE + COLUMN };
+export const portraitEditorTracks = `${TABLE}px ${COLUMN}px`;
+
+export function roomRows(layout: { height: number; portrait: boolean }, review = false) {
+  if (!layout.portrait) return { attack: review ? REVIEW_ATTACK_ROWS : ATTACK_ROWS, defence: DEFENCE_ROWS };
+  const lines = attackLines(layout.height, review);
+  // The first line is the panel head. The defence panel stands under the card, beside the controls too, less the rule over it and its own edge.
+  return { attack: lines - 1, defence: Math.floor((lines * LINE + ATTACK_FOOT + footOf(review) - PORTRAIT_CARD - 2 * RULE) / LINE) - 1 };
 }

@@ -36,16 +36,19 @@ if (process.isMainFrame) {
         return () => ipcRenderer.removeListener('viewer:maximized', changed);
       },
     },
+    async openRead() {
+      const id = await ipcRenderer.invoke('viewer:open-read');
+      return { id, close: received => ipcRenderer.send('viewer:close-read', id, received) };
+    },
     library: () => ipcRenderer.invoke('library:list'),
     importGames: () => ipcRenderer.invoke('library:import'),
     gameLog: id => ipcRenderer.invoke('library:log', id),
     models: () => ipcRenderer.invoke('settings:models'),
     tenhouSounds: source => ipcRenderer.invoke('settings:tenhou-sounds', source),
     settings: () => ipcRenderer.invoke('settings:read'),
-    updates: () => ipcRenderer.invoke('updates:state'),
     autoUpdate: enabled => ipcRenderer.invoke('updates:automatic', enabled),
     checkUpdates: () => ipcRenderer.invoke('updates:check'),
-    downloadUpdate: kind => ipcRenderer.invoke('updates:download', kind),
+    downloadUpdate: () => ipcRenderer.invoke('updates:download'),
     onUpdates(listener) {
       const changed = (_event, state) => listener(state);
       ipcRenderer.on('updates:changed', changed);

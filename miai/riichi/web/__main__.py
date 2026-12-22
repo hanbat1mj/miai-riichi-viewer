@@ -35,13 +35,14 @@ from miai.riichi.local.packages import installed
 from miai.riichi.local.records import LocalSender
 from miai.riichi.majsoul import Reader
 from miai.riichi.review_store import review_stores
+from miai.riichi.web.allowances import WebAdmission
 from miai.riichi.web.forget import KEEP_SECONDS, Forgetting, Seal, install_copies
 from miai.riichi.web.gate import Gate, MAX_BODY
 from miai.server.file_io import file_lock
 from miai.server.main import install_lifespan, served
 from miai.server.revision import running_commit
 
-# What one visitor may have in a rolling day (limits.py).
+# What one visitor may have in a rolling day (allowances.py).
 REVIEWS, EDITS = 40, 200
 # New work is refused rather than fill the machine's disk.
 FREE_DISK_BYTES = 10 << 30
@@ -68,7 +69,8 @@ def main() -> None:
         file_lock(lock.fileno(), wait = False)
         config = dict(installed(args.data.resolve(), args.models.resolve()), review_keep_days = KEEP_SECONDS / 86400,
                       majsoul_links = majsoul is not None, faults_dir = None)  # a fault's evidence would be the game that met it
-        with application(config, SilentSender(), None, allowances = dict(reviews = REVIEWS, edits = EDITS)) as server:
+        with application(config, SilentSender(), None,
+                         admit = lambda database: WebAdmission(database, reviews = REVIEWS, edits = EDITS)) as server:
             server.app.state.served_commit = running_commit()
             server.app.state.majsoul = majsoul
             install_copies(server.app, Seal(args.data / 'seal.key'), review_stores(config)['riichi.prepared.v4'])

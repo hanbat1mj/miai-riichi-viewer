@@ -25,12 +25,9 @@ answers. The floor keeps it for offline play: an evaluation runs many players
 side by side and loses nothing, and a game against people cannot wait that long
 for each move.
 
-``ActionQueryService`` owns the players, the floor and the accounting;
-``build_action_router`` the routes and documentation; a ``PlayerBackend`` what
-differs by game. This module also holds infoset validation
-(``validate_active_infoset``) and serialized, prioritized access to the one
-loaded model (``ModelLock``, ``call_timed``), and the sizing of a stateful
-backend's resident hands (``resident_hand_capacity``).
+``ActionQueryService`` schedules batches and records usage. Each game provides
+``ActionTurns`` for player registration and query receipts. ``build_action_router``
+serves the routes and documentation. ``ModelLock`` prioritizes calls to a model.
 """
 
 from __future__ import annotations
@@ -39,8 +36,6 @@ import asyncio
 import contextlib
 import enum
 import logging
-import os
-import secrets
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -52,14 +47,12 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
 from pydantic import BaseModel, ConfigDict, Field
 
-from miai.server.file_io import file_lock as lock_descriptor
 from miai.requests.middleware import facts
-from miai.server.action_follow import FollowStats, InfosetHistory, InvalidInfosetError, PLAYER_IDLE_SECONDS
-from miai.server.database import Database
+from miai.server.action_follow import FollowStats, InvalidInfosetError
 from miai.server.faults import Faults
 from miai.requests.sender import RequestLogSender
 from miai.server.telemetry import LatencyWindow
-from miai.requests.visitors import visitor_address
+from miai.server.thread_work import run_threaded
 
 log = logging.getLogger("miai.server")
 
@@ -75,34 +68,6 @@ SWAGGER_UI = "/assets/swagger-ui-5.35.1"
 MOVED = "This API has moved: take a player from POST /api/act/players, then POST /api/act/batch. Your client is out of date; see /api/act/docs."
 
 
-
-
-def validate_active_infoset(game: Any, infoset_str: str) -> None:
-    """Accept only the canonical acting-player infoset of a live decision.
-
-    ``game`` is the bot's nanopokerlib game module. Its parser rejects
-    malformed strings and reports whether the string ends at an active
-    player's decision; its encoder re-serializes the decoded trace. Requiring
-    that round trip to be the identity rejects noncanonical spellings, other
-    players' private heads, and views of a player who is not on turn, all
-    before any inference.
-    """
-    try:
-        decoded = game.parse_infoset_str(infoset_str)
-    except (ValueError, RuntimeError) as exc:
-        raise InvalidInfosetError(str(exc)) from exc
-    if not decoded.last_available_action_strs or int(decoded.last_available_actions.player_id) < 0:
-        raise InvalidInfosetError("The infoset must end at an active player's decision.")
-    try:
-        canonical = str(game.format_infoset_str(decoded))
-    except (ValueError, RuntimeError) as exc:
-        raise InvalidInfosetError(str(exc)) from exc
-    if canonical != infoset_str:
-        raise InvalidInfosetError(
-            "Expected a canonical acting-player infoset containing only its own private head."
-        )
-
-
 class Priority(enum.IntEnum):
     """Who is waiting for the model, most urgent first."""
 
@@ -114,25 +79,6 @@ class Priority(enum.IntEnum):
     # A bot table replaying a finished deal for the baseline score. Nobody
     # waits on it, so it takes the model only when nothing above wants it.
     BOT_TABLE = 2
-
-
-async def run_threaded(fn: Callable[..., T], /, *args: Any) -> T:
-    """Finish accepted thread work before propagating cancellation to its caller."""
-
-    worker = asyncio.create_task(asyncio.to_thread(fn, *args))
-    try:
-        return await asyncio.shield(worker)
-    except asyncio.CancelledError:
-        while not worker.done():
-            try:
-                await asyncio.wait((worker,))
-            except asyncio.CancelledError:
-                continue
-        if not worker.cancelled():
-            # Retrieve the abandoned outcome so a failure is not
-            # reported as an unretrieved task exception.
-            worker.exception()
-        raise
 
 
 class ModelLock:
@@ -209,42 +155,6 @@ class ModelLock:
         self._held = False
 
 
-def resident_hand_capacity(*, session_memory_mb: int, hand_nbytes: int) -> int:
-    """How many hands' policy state ``session_memory_mb`` keeps resident.
-
-    A stateful backend holds each hand's context from its first bot decision
-    until the hand ends. A hand pushed out of memory is replayed from its
-    first move on its next decision, so the budget has to cover every hand
-    in play at once: each live table, plus the one bot table replaying a
-    finished deal. ``hand_nbytes`` is what the backend measures for one hand
-    of the loaded model, so the count follows the model rather than a guess.
-    """
-    if int(session_memory_mb) <= 0:
-        raise ValueError(f"session_memory_mb must be positive, got {session_memory_mb!r}.")
-    if int(hand_nbytes) <= 0:
-        raise ValueError(f"hand_nbytes must be positive, got {hand_nbytes!r}.")
-    hands = (int(session_memory_mb) << 20) // int(hand_nbytes)
-    if hands < 2:
-        raise ValueError(
-            f"session_memory_mb={int(session_memory_mb)} keeps {hands} hand(s) resident at "
-            f"{int(hand_nbytes) / (1 << 20):.1f} MB each; it must cover at least one live "
-            "table and the bot table replaying a finished deal."
-        )
-    return hands
-
-
-def call_timed(latency: LatencyWindow, fn: Callable[..., T], /, *args: Any) -> T:
-    """Call ``fn(*args)`` and record its duration in ``latency`` once it returns.
-
-    Run inside the worker thread, this measures pure inference time: lock
-    waits and bot pacing happen outside it. Failed calls are not recorded.
-    """
-    started_at = time.perf_counter()
-    result = fn(*args)
-    latency.record(time.perf_counter() - started_at)
-    return result
-
-
 class ActionQuery(BaseModel):
     # A field this API does not read is passed over.
     model_config = ConfigDict(extra = "ignore", strict = True)
@@ -271,49 +181,6 @@ class ActionBatchResponse(BaseModel):
 
 class ActionPlayer(BaseModel):
     player: str
-
-
-class PlayerBackend(Protocol):
-    """What differs by game. A player's input is whatever ``parse`` makes of it."""
-
-    capacity: int
-    release: Callable[[str], None] | None
-
-    def parse(self, raw: Any) -> Any:
-        """The query's input, or ``InvalidInfosetError``."""
-
-    def starts_game(self, update: Any) -> bool:
-        """Whether this input opens a game."""
-
-    def validate_continuation(self, player: str, previous: Any, update: Any) -> None:
-        """Refuse a continuation that cannot follow the active history."""
-
-    async def step(self, player: str, update: Any) -> Any:
-        """The player's action, after reading what is new in ``update``."""
-
-
-class InfosetPlayers:
-    """A card game: an input is one semantic infoset, whose every segment after the head is a public event."""
-
-    def __init__(self, choose: Callable[[str, str], Awaitable[str]], own_action: Callable[[str, str], Optional[str]], *,
-                 capacity: int, release: Callable[[str], None] | None, starts_game: Optional[Callable[[str], bool]] = None,
-                 settled: Callable[[str], str] = str) -> None:
-        self._choose = choose
-        self.history = InfosetHistory(own_action, starts_game = starts_game, settled = settled)
-        self.capacity = int(capacity)
-        self.release = release
-
-    def parse(self, raw: Any) -> str:
-        return self.history.parse(raw)
-
-    def starts_game(self, update: str) -> bool:
-        return self.history.starts_game(update)
-
-    def validate_continuation(self, player: str, previous: str, update: str) -> None:
-        self.history.continuation(previous, update)
-
-    async def step(self, player: str, update: str) -> str:
-        return await self._choose(update, player)
 
 
 @dataclass(frozen = True)
@@ -356,134 +223,6 @@ class ActionTasks:
 
     async def drain(self) -> None:
         await asyncio.gather(*self.tasks, return_exceptions = True)
-
-
-class PlayerSessions(ActionTasks):
-    """Durable registrations for full-infoset actors with no Riichi runtime seat storage."""
-
-    player_responses = {429: {'description': 'Every player is taken'}}
-
-    @property
-    def player_description(self) -> str:
-        return (f"A player holds one seat's history until it sits idle for {self.idle_seconds / 60:g} minutes. "
-                "If every player is taken, POST /api/act/players returns HTTP 429 with Retry-After. "
-                "Take a new player when a query reports an unknown player.")
-
-    def __init__(self, backend: PlayerBackend, *, database: Database, idle_seconds: float = PLAYER_IDLE_SECONDS,
-                 clock: Callable[[], float] = time.time) -> None:
-        super().__init__()
-        self.backend, self.idle_seconds, self.clock = backend, idle_seconds, clock
-        self.db = database
-        with self.db.connection() as conn:
-            conn.execute("""CREATE TABLE IF NOT EXISTS action_players(
-                slot INTEGER PRIMARY KEY, player TEXT NOT NULL UNIQUE, used REAL NOT NULL,
-                previous TEXT, answer TEXT)""")
-
-    @property
-    def capacity(self) -> int:
-        return self.backend.capacity
-
-    @property
-    def batch_limit(self) -> int:
-        return self.capacity
-
-    @property
-    def player_counts(self) -> dict:
-        return dict(held = self.held, capacity = self.capacity)
-
-    @property
-    def held(self) -> int:
-        with self.db.connection() as conn:
-            return conn.execute("SELECT COUNT(*) FROM action_players").fetchone()[0]
-
-    def claim(self, slot: int) -> int | None:
-        # The database allocates these slots. A process death releases a turn
-        # immediately and leaves the player's last complete receipt intact.
-        path = self.db.path.with_name(f"{self.db.path.name}.player-{slot}.lock")
-        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            lock_descriptor(fd, wait = False)
-        except BlockingIOError:
-            os.close(fd)
-            return None
-        except BaseException:
-            os.close(fd)
-            raise
-        return fd
-
-    def remove_idle(self) -> int:
-        gone = []
-        with self.db.write_transaction() as conn:
-            rows = conn.execute("SELECT slot, player FROM action_players WHERE used < ?",
-                                (self.clock() - self.idle_seconds,)).fetchall()
-            for slot, player in rows:
-                fd = self.claim(slot)
-                if fd is not None:
-                    os.close(fd)
-                    conn.execute("DELETE FROM action_players WHERE slot = ?", (slot,))
-                    gone.append(player)
-        if self.backend.release is not None:
-            for player in gone:
-                self.backend.release(player)
-        return len(gone)
-
-    async def sweep(self) -> int:
-        return self.remove_idle()
-
-    def open_player(self) -> str:
-        self.remove_idle()
-        with self.db.write_transaction() as conn:
-            used = {row[0] for row in conn.execute("SELECT slot FROM action_players")}
-            if len(used) >= self.capacity:
-                raise HTTPException(status_code = 429, detail = 'Every player is taken; retry later.',
-                    headers = {'Retry-After': str(int(self.idle_seconds))})
-            slot = next(index for index in range(self.capacity) if index not in used)
-            key = secrets.token_hex(8)
-            conn.execute("INSERT INTO action_players(slot, player, used) VALUES (?, ?, ?)", (slot, key, self.clock()))
-            return key
-
-    def begin(self, query: ActionQuery, run: Callable[[ActionQuery], Awaitable[dict]]) -> asyncio.Task[dict]:
-        with contextlib.ExitStack() as claim:
-            with self.db.write_transaction() as conn:
-                row = conn.execute("UPDATE action_players SET used = ? WHERE player = ? RETURNING slot",
-                                   (self.clock(), query.player)).fetchone()
-                if row is None:
-                    raise InvalidInfosetError('Unknown player: take one from POST /api/act/players.')
-                fd = self.claim(row["slot"])
-                if fd is None:
-                    raise InvalidInfosetError("This player's last query is still running.")
-                claim.callback(os.close, fd)
-            task = super().begin(query, run)
-            held = claim.pop_all()
-            task.add_done_callback(lambda turn: held.close())
-            return task
-
-    async def step(self, query: ActionQuery, *, record_id: str) -> ActionReceipt:
-        with self.db.connection() as conn:
-            previous, answer = conn.execute("SELECT previous, answer FROM action_players WHERE player = ?",
-                                            (query.player,)).fetchone()
-        try:
-            update = self.backend.parse(query.input)
-            if previous is not None and update == previous:
-                return ActionReceipt(answer, True)
-            starts = self.backend.starts_game(update)
-            if previous is None and not starts:
-                raise InvalidInfosetError('A player starts at the start of a game.')
-            try:
-                if previous is not None and not starts:
-                    self.backend.validate_continuation(query.player, previous, update)
-                action = await self.backend.step(query.player, update)
-            except Exception:
-                previous = answer = None
-                if self.backend.release is not None:
-                    self.backend.release(query.player)
-                raise
-            previous, answer = update, action
-            return ActionReceipt(action, False)
-        finally:
-            with self.db.connection() as conn:
-                conn.execute("UPDATE action_players SET used = ?, previous = ?, answer = ? WHERE player = ?",
-                             (self.clock(), previous, answer, query.player))
 
 
 class ActionQueryService:
@@ -708,11 +447,6 @@ for 60 full UTC days after the day they were recorded, then replaced with an ide
 made using a secret key. That identifier cannot be turned back into the address and
 lets us tell visitors apart.
 """
-
-
-def request_address(request: Request) -> str:
-    """The address a query came from, behind the front's proxy."""
-    return visitor_address(request.headers.get("x-visitor"))
 
 
 def build_action_router(

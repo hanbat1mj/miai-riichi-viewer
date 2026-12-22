@@ -14,29 +14,18 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""System telemetry from local processes, completed table decisions and room observations."""
+"""Durations of completed decisions, held in memory or committed with the seat outcome."""
 
 from __future__ import annotations
 
-import datetime
 import math
-import os
 import sqlite3
-import sys
 import threading
 import time
 from collections import deque
-from dataclasses import asdict, dataclass
-from pathlib import Path
-from typing import Any, Callable, Optional, Protocol
-
-if os.name == "nt":
-    import psutil
-else:
-    import resource
+from typing import Any, Optional
 
 from miai.server.database import Database
-from miai.server.room_store import RoomRow, RoomStore
 
 # Recent samples kept for percentiles; totals cover the whole process life.
 _DEFAULT_WINDOW = 2048
@@ -138,163 +127,4 @@ def _percentile_ms(sorted_seconds: list[float], q: float) -> Optional[float]:
     return 1000.0 * sorted_seconds[rank - 1]
 
 
-class ProcessClock:
-    """Wall-clock start plus a monotonic uptime for one server process."""
-
-    def __init__(self) -> None:
-        self._started_monotonic = time.monotonic()
-        self.started_at = datetime.datetime.now(datetime.timezone.utc)
-
-    def uptime_seconds(self) -> float:
-        return time.monotonic() - self._started_monotonic
-
-
-def resident_memory_mb() -> Optional[float]:
-    """Current resident set size from ``/proc`` (the Linux deploy host).
-
-    Elsewhere there is no portable current-RSS reading without a new
-    dependency, so the dashboard shows the peak instead (see
-    ``peak_memory_mb``) and this returns None.
-    """
-    statm = Path("/proc/self/statm")
-    if not statm.is_file():
-        return None
-    resident_pages = int(statm.read_text().split()[1])
-    return resident_pages * resource.getpagesize() / (1024.0 * 1024.0)
-
-
-def peak_memory_mb() -> float:
-    if os.name == "nt":
-        return psutil.Process().memory_info().peak_wset / 2**20
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    # ru_maxrss is bytes on macOS and kilobytes on Linux.
-    divisor = 1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0
-    return peak / divisor
-
-
-def store_room_snapshot(
-    store: RoomStore,
-    *,
-    connected_counts: Callable[[], tuple[int, int]],
-    pending_bot_tables: Callable[[RoomRow], int],
-) -> dict[str, Any]:
-    """Live room counts from SQLite ``RoomStore`` plus gateway socket counts."""
-    by_mode: dict[str, int] = {}
-    pending = 0
-    for room in store.list_rooms():
-        mode = str(room.meta.get("mode", ""))
-        if mode:
-            by_mode[mode] = by_mode.get(mode, 0) + 1
-        pending += int(pending_bot_tables(room))
-    live_sessions, sockets = connected_counts()
-    return {
-        "rooms_in_memory": sum(by_mode.values()),
-        "rooms_by_mode": by_mode,
-        "live_sessions": int(live_sessions),
-        "connected_sockets": int(sockets),
-        "pending_bot_tables": int(pending),
-    }
-
-
-def table_decisions(store: RoomStore) -> dict:
-    """The worker's last completed sample. Before its first report the sample window is empty."""
-    report = store.observation()
-    return LatencyWindow().snapshot() if report is None else report[1]
-
-
-def match_log_snapshot(path: Optional[Path]) -> dict[str, Any]:
-    if path is None:
-        return {"configured": False, "size_bytes": None, "modified_at": None}
-    log_path = Path(path)
-    if not log_path.exists():
-        return {"configured": True, "size_bytes": 0, "modified_at": None}
-    stat = log_path.stat()
-    return {
-        "configured": True,
-        "size_bytes": int(stat.st_size),
-        "modified_at": datetime.datetime.fromtimestamp(
-            stat.st_mtime, tz = datetime.timezone.utc,
-        ).isoformat(),
-    }
-
-
-class QueryStatsSource(Protocol):
-    async def stats(self) -> dict: ...
-
-
-@dataclass(frozen = True)
-class ResidentHands:
-    """Per-hand bot state a stateful backend holds in memory.
-
-    ``resident`` hands are held now, of the ``capacity`` that fit. A hand
-    dropped while still in play is replayed from its first move on its next
-    bot decision; ``rebuilt`` counts those replays since the process started.
-    A count that keeps rising means the capacity is too small for the tables
-    in play.
-    """
-
-    resident: int
-    capacity: int
-    rebuilt: int
-
-
-ResidentHandsSource = Callable[[], ResidentHands | None]
-
-
-class SystemTelemetry:
-    """The live technical panel of one server process.
-
-    Pulls together what the process already tracks — rooms in memory, the
-    bot's gameplay decision latencies, the action API's query accounting and
-    the match log file — at the moment the dashboard asks. The game supplies
-    how many of a room's bot baseline tables are still playing out, and what
-    per-hand state its bot backend holds (``None`` for a backend that keeps
-    none).
-    """
-
-    def __init__(
-        self,
-        *,
-        rooms_snapshot: Callable[[], dict[str, Any]],
-        decision_latency_snapshot: Callable[[], dict[str, Any]],
-        action_queries: QueryStatsSource,
-        match_log_path: Optional[Path],
-        resident_hands: ResidentHandsSource | None,
-    ) -> None:
-        self._clock = ProcessClock()
-        self._rooms_snapshot = rooms_snapshot
-        self._decision_latency_snapshot = decision_latency_snapshot
-        self._action_queries = action_queries
-        self._match_log_path = match_log_path
-        self._resident_hands = resident_hands
-
-    async def snapshot(self) -> dict[str, Any]:
-        rooms_payload = self._rooms_snapshot()
-        decisions_payload = self._decision_latency_snapshot()
-        hands = None if self._resident_hands is None else self._resident_hands()
-        return {
-            "server": {
-                "started_at": self._clock.started_at.isoformat(),
-                "uptime_seconds": self._clock.uptime_seconds(),
-                "memory_rss_mb": resident_memory_mb(),
-                "memory_peak_mb": peak_memory_mb(),
-            },
-            "rooms": rooms_payload,
-            "bot_decisions": decisions_payload,
-            "bot_hands": None if hands is None else asdict(hands),
-            "action_api": await self._action_queries.stats(),
-            "match_log": match_log_snapshot(self._match_log_path),
-        }
-
-
-__all__ = [
-    "LatencyWindow",
-    "ProcessClock",
-    "QueryStatsSource",
-    "ResidentHands",
-    "SystemTelemetry",
-    "match_log_snapshot",
-    "peak_memory_mb",
-    "resident_memory_mb",
-    "store_room_snapshot",
-]
+__all__ = ["DecisionTimes", "LatencyWindow"]

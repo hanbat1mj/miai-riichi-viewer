@@ -16,10 +16,11 @@
 // Reserved.
 import assert from 'node:assert/strict';
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { updateFailure } from '../diagnostics.mjs';
 import { createUpdates, downloadArchive, signedFeed } from '../updates.mjs';
 
 const releases = 'https://github.com/nanomena/miai-riichi-viewer/releases';
@@ -54,6 +55,7 @@ for (const [target, suffix] of [['win32-x64', 'win-x64.zip'], ['linux-x64', 'lin
     let installed = false;
     const states = [];
     const updates = createUpdates({
+      report: (stage, error) => updateFailure(folder, version, stage, error),
       preference: join(folder, 'preference'), failure: join(folder, 'failure'),
       feed: signedFeed({ target, version: '0.90.build261217', publicKey }),
       stage: async (offer, signal, progress) => {
@@ -66,7 +68,7 @@ for (const [target, suffix] of [['win32-x64', 'win-x64.zip'], ['linux-x64', 'lin
     assert.equal(urls.length, 0);
     assert.equal((await updates.check()).status, 'available');
     assert.deepEqual(urls, [releases + '/latest/download/updates.json']);
-    assert.equal((await updates.download('app')).status, 'ready');
+    assert.equal((await updates.download()).status, 'ready');
     assert.equal(urls[1], releases + '/download/' + version + '/Miai-Riichi-Viewer-' + version + '-' + suffix);
     assert.equal(await readFile(asset, 'utf8'), target);
     assert.ok(states.includes('downloading'));
@@ -97,4 +99,126 @@ test('a changed or truncated download cannot be installed', async t => {
   for (content of ['bad', 'ap', 'extra']) {
     await assert.rejects(downloadArchive(offer, join(folder, content), signal, () => {}), /size|mismatch/);
   }
+});
+
+test('automatic updates stage the entire release on launch and install on exit', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'viewer-auto-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const preference = join(folder, 'preference');
+  await writeFile(preference, 'true');
+  const target = 'linux-x64';
+  t.mock.method(globalThis, 'fetch', async () => Response.json(signed()));
+  const events = [];
+  const updates = createUpdates({
+    report: (stage, error) => updateFailure(folder, version, stage, error),
+    preference, failure: join(folder, 'failure'),
+    feed: signedFeed({ target, version: '0.90.build261217', publicKey }),
+    stage: async offer => {
+      assert.equal(offer.version, version);
+      events.push('staged');
+      return { install() { events.push('installed'); } };
+    },
+    notify: state => events.push(state.status),
+  });
+  const state = await updates.start();
+  assert.equal(state.version, version);
+  assert.deepEqual(events, ['checking', 'downloading', 'staged', 'ready']);
+  await updates.finish();
+  assert.equal(events.at(-1), 'installed');
+});
+
+test('download preference persists, cancels only automatic downloads and keeps the offer', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'viewer-download-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const preference = join(folder, 'preference');
+  const saved = [];
+  const checks = t.mock.fn(async () => ({ version }));
+  const installed = [];
+  const updates = createUpdates({
+    report: (stage, error) => updateFailure(folder, version, stage, error),
+    preference, failure: join(folder, 'failure'), feed: checks,
+    write: (path, enabled) => {
+      assert.equal(path, preference);
+      saved.push(enabled);
+    },
+    stage: async (offer, signal) => {
+      if (saved.at(-1)) {
+        await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+      }
+      return { install() { installed.push(offer.version); } };
+    },
+    notify: t.mock.fn(),
+  });
+  assert.equal((await updates.start()).status, 'idle');
+  assert.equal(checks.mock.callCount(), 0);
+  assert.equal((await updates.check()).status, 'available');
+  const automatic = updates.automatic(true);
+  assert.equal((await updates.check()).status, 'downloading');
+  updates.automatic(false);
+  assert.equal((await automatic).status, 'available');
+  assert.deepEqual(saved, [true, false]);
+  assert.equal((await updates.download()).status, 'ready');
+  assert.equal((await updates.check()).status, 'ready');
+  assert.equal(checks.mock.callCount(), 1);
+  await updates.finish();
+  assert.deepEqual(installed, [version]);
+});
+
+test('re-enabling automatic downloads waits for cancellation and stages the offer once', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'viewer-resume-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const events = [];
+  const cleanup = Promise.withResolvers();
+  const updates = createUpdates({
+    report: (stage, error) => updateFailure(folder, version, stage, error),
+    preference: join(folder, 'preference'), failure: join(folder, 'failure'),
+    feed: async () => ({ version }), write: t.mock.fn(), notify: t.mock.fn(),
+    stage: async (offer, signal) => {
+      events.push(offer.version);
+      if (events.length === 1) {
+        await cleanup.promise;
+        events.push('cancelled');
+        signal.throwIfAborted();
+      }
+      return { install() { events.push('installed'); } };
+    },
+  });
+  await updates.check();
+  const first = updates.automatic(true);
+  updates.automatic(false);
+  const second = updates.automatic(true);
+  assert.deepEqual(events, [version]);
+  cleanup.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(events, [version, 'cancelled', version]);
+  await updates.finish();
+  assert.deepEqual(events, [version, 'cancelled', version, 'installed']);
+});
+
+test('check, download and Windows install errors survive a restart and a successful retry', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'viewer-update-log-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const failure = join(folder, 'update-failed.txt');
+  const read = () => readFile(join(folder, 'last-update-error.log'), 'utf8');
+  const options = {
+    preference: join(folder, 'preference'), failure, notify: t.mock.fn(),
+    report: (stage, error) => updateFailure(folder, version, stage, error),
+    feed: async () => ({ version }),
+    stage: async (_, signal, progress) => {
+      progress(61);
+      throw Error('disk full');
+    },
+  };
+  const offline = createUpdates({ ...options, feed: async () => { throw Error('offline'); } });
+  assert.equal((await offline.check()).status, 'failed');
+  assert.match(await read(), /checking.*\nError: offline/);
+  const updates = createUpdates(options);
+  assert.equal((await updates.check()).status, 'available');
+  assert.equal((await updates.download()).status, 'failed');
+  assert.match(await read(), /downloading 0.91.build261217 61%\nError: disk full/);
+  await writeFile(failure, 'Windows update failed (5)');
+  const reopened = createUpdates(options);
+  assert.equal((await reopened.check()).status, 'failed');
+  assert.equal((await reopened.check()).status, 'available');
+  assert.match(await read(), /install\nWindows update failed \(5\)/);
 });

@@ -1,6 +1,5 @@
 {
   "constants": {
-    "report_page_pattern": "^/[A-Za-z0-9/_-]{0,63}$",
     "review_modes": {
       "3": [
         "first",
@@ -188,24 +187,14 @@
         }
       }
     },
-    "/api/evaluations/{name}": {
+    "/api/human-check": {
       "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Evaluation"
+                  "$ref": "#/components/schemas/HumanCheck"
                 }
               }
             }
@@ -222,13 +211,13 @@
         }
       }
     },
-    "/api/health/report": {
+    "/api/local/edits/review": {
       "post": {
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReportRequest"
+                "$ref": "#/components/schemas/SelectedEdit"
               }
             }
           },
@@ -239,7 +228,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Reported"
+                  "$ref": "#/components/schemas/ReviewProgress"
                 }
               }
             }
@@ -256,14 +245,67 @@
         }
       }
     },
-    "/api/human-check": {
-      "get": {
+    "/api/local/reviews": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectedReview"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HumanCheck"
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/local/rooms": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectedRoom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedTable"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
                 }
               }
             }
@@ -739,98 +781,6 @@
           }
         }
       }
-    },
-    "/api/stats": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RiichiStats"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/tenhou/dispatches": {
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DispatchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Dispatch"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/tenhou/dispatches/{id}": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Dispatch"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "schemas": {
@@ -892,38 +842,6 @@
       ],
       "type": "object"
     },
-    "ByWhom": {
-      "additionalProperties": false,
-      "properties": {
-        "people": {
-          "type": "integer"
-        },
-        "scripts": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "people",
-        "scripts"
-      ],
-      "type": "object"
-    },
-    "CallsHour": {
-      "additionalProperties": false,
-      "properties": {
-        "calls": {
-          "type": "integer"
-        },
-        "t": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "t",
-        "calls"
-      ],
-      "type": "object"
-    },
     "CheckedEdit": {
       "additionalProperties": false,
       "properties": {
@@ -981,348 +899,6 @@
       ],
       "type": "object"
     },
-    "Count": {
-      "additionalProperties": false,
-      "properties": {
-        "count": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "count"
-      ],
-      "type": "object"
-    },
-    "DayReviews": {
-      "additionalProperties": false,
-      "properties": {
-        "agreement": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/Spread"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "bad_rate": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/Spread"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "by_source": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "type": "object"
-        },
-        "count": {
-          "type": "integer"
-        },
-        "scripts": {
-          "type": "integer"
-        },
-        "seconds": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/ReviewSeconds"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "wait": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/ReviewSeconds"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "count",
-        "scripts",
-        "by_source",
-        "wait",
-        "seconds",
-        "agreement",
-        "bad_rate"
-      ],
-      "type": "object"
-    },
-    "Dispatch": {
-      "discriminator": {
-        "mapping": {
-          "failed": "#/components/schemas/DispatchFailed",
-          "finished": "#/components/schemas/DispatchFinished",
-          "joining": "#/components/schemas/DispatchJoining",
-          "playing": "#/components/schemas/DispatchPlaying",
-          "unfilled": "#/components/schemas/DispatchUnfilled",
-          "waiting": "#/components/schemas/DispatchWaiting"
-        },
-        "propertyName": "state"
-      },
-      "oneOf": [
-        {
-          "$ref": "#/components/schemas/DispatchJoining"
-        },
-        {
-          "$ref": "#/components/schemas/DispatchWaiting"
-        },
-        {
-          "$ref": "#/components/schemas/DispatchPlaying"
-        },
-        {
-          "$ref": "#/components/schemas/DispatchFinished"
-        },
-        {
-          "$ref": "#/components/schemas/DispatchUnfilled"
-        },
-        {
-          "$ref": "#/components/schemas/DispatchFailed"
-        }
-      ]
-    },
-    "DispatchFailed": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "state": {
-          "const": "failed",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "state"
-      ],
-      "type": "object"
-    },
-    "DispatchFigures": {
-      "additionalProperties": false,
-      "properties": {
-        "four": {
-          "$ref": "#/components/schemas/TableRecords"
-        },
-        "hourly": {
-          "items": {
-            "$ref": "#/components/schemas/DispatchHour"
-          },
-          "type": "array"
-        },
-        "in_play": {
-          "type": "integer"
-        },
-        "three": {
-          "$ref": "#/components/schemas/TableRecords"
-        }
-      },
-      "required": [
-        "in_play",
-        "hourly",
-        "three",
-        "four"
-      ],
-      "type": "object"
-    },
-    "DispatchFinished": {
-      "additionalProperties": false,
-      "properties": {
-        "games": {
-          "items": {
-            "$ref": "#/components/schemas/DispatchedGame"
-          },
-          "type": "array"
-        },
-        "id": {
-          "type": "string"
-        },
-        "state": {
-          "const": "finished",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "state",
-        "games"
-      ],
-      "type": "object"
-    },
-    "DispatchHour": {
-      "additionalProperties": false,
-      "properties": {
-        "east": {
-          "type": "integer"
-        },
-        "hanchan": {
-          "type": "integer"
-        },
-        "t": {
-          "type": "integer"
-        },
-        "unfinished": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "t",
-        "unfinished",
-        "hanchan",
-        "east"
-      ],
-      "type": "object"
-    },
-    "DispatchJoining": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "state": {
-          "const": "joining",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "state"
-      ],
-      "type": "object"
-    },
-    "DispatchPlaying": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "state": {
-          "const": "playing",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "state"
-      ],
-      "type": "object"
-    },
-    "DispatchRequest": {
-      "properties": {
-        "count": {
-          "maximum": 3.0,
-          "minimum": 1.0,
-          "type": "integer"
-        },
-        "east": {
-          "type": "boolean"
-        },
-        "players": {
-          "enum": [
-            3,
-            4
-          ],
-          "type": "integer"
-        },
-        "room": {
-          "pattern": "^[1-7][0-9]{3}$",
-          "type": "string"
-        },
-        "speed": {
-          "enum": [
-            "fast",
-            "normal",
-            "slow"
-          ],
-          "type": "string"
-        },
-        "style": {
-          "$ref": "#/components/schemas/ReviewMode"
-        }
-      },
-      "required": [
-        "players",
-        "room",
-        "east",
-        "count",
-        "style",
-        "speed"
-      ],
-      "type": "object"
-    },
-    "DispatchUnfilled": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "state": {
-          "const": "unfilled",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "state"
-      ],
-      "type": "object"
-    },
-    "DispatchWaiting": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "leaves_at": {
-          "type": "integer"
-        },
-        "state": {
-          "const": "waiting",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "state",
-        "leaves_at"
-      ],
-      "type": "object"
-    },
-    "DispatchedGame": {
-      "additionalProperties": false,
-      "properties": {
-        "log_id": {
-          "type": "string"
-        },
-        "seat": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "log_id",
-        "seat"
-      ],
-      "type": "object"
-    },
     "EditCheck": {
       "properties": {
         "east": {
@@ -1363,29 +939,6 @@
       "required": [
         "at",
         "reason"
-      ],
-      "type": "object"
-    },
-    "EditFigures": {
-      "additionalProperties": false,
-      "properties": {
-        "hourly": {
-          "items": {
-            "$ref": "#/components/schemas/WhomHour"
-          },
-          "type": "array"
-        },
-        "last_24h": {
-          "$ref": "#/components/schemas/ByWhom"
-        },
-        "last_30d": {
-          "$ref": "#/components/schemas/ByWhom"
-        }
-      },
-      "required": [
-        "last_24h",
-        "last_30d",
-        "hourly"
       ],
       "type": "object"
     },
@@ -1590,396 +1143,6 @@
       ],
       "type": "object"
     },
-    "Evaluation": {
-      "additionalProperties": false,
-      "properties": {
-        "edge": {
-          "$ref": "#/components/schemas/MeanCi"
-        },
-        "faults": {
-          "$ref": "#/components/schemas/EvaluationFaults"
-        },
-        "generated_at": {
-          "type": "string"
-        },
-        "key": {
-          "type": "string"
-        },
-        "length": {
-          "type": "string"
-        },
-        "lone": {
-          "items": {
-            "$ref": "#/components/schemas/MeanCi"
-          },
-          "type": "array"
-        },
-        "mean_place": {
-          "$ref": "#/components/schemas/EvaluationRow"
-        },
-        "points": {
-          "items": {
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "referee": {
-          "type": "string"
-        },
-        "sample": {
-          "$ref": "#/components/schemas/EvaluationSample"
-        },
-        "samples": {
-          "items": {
-            "$ref": "#/components/schemas/EvaluationSampleGame"
-          },
-          "type": "array"
-        },
-        "scorings": {
-          "items": {
-            "$ref": "#/components/schemas/EvaluationScoring"
-          },
-          "type": "array"
-        },
-        "sections": {
-          "items": {
-            "$ref": "#/components/schemas/EvaluationSection"
-          },
-          "type": "array"
-        },
-        "sides": {
-          "items": {
-            "$ref": "#/components/schemas/EvaluationSide"
-          },
-          "type": "array"
-        },
-        "spread": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/EvaluationSpread"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "started": {
-          "type": "string"
-        },
-        "status": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        },
-        "yaku": {
-          "items": {
-            "$ref": "#/components/schemas/EvaluationRow"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "key",
-        "title",
-        "status",
-        "started",
-        "sides",
-        "points",
-        "length",
-        "referee",
-        "generated_at",
-        "faults",
-        "sample",
-        "edge",
-        "lone",
-        "mean_place",
-        "scorings",
-        "sections",
-        "yaku",
-        "spread",
-        "samples"
-      ],
-      "type": "object"
-    },
-    "EvaluationFaults": {
-      "additionalProperties": false,
-      "properties": {
-        "illegal_replies": {
-          "type": "integer"
-        },
-        "rejected_events": {
-          "type": "integer"
-        },
-        "rule_divergences": {
-          "type": "integer"
-        },
-        "unscored_wins": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "illegal_replies",
-        "rejected_events",
-        "rule_divergences",
-        "unscored_wins"
-      ],
-      "type": "object"
-    },
-    "EvaluationRow": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "enum": [
-            "rate",
-            "points",
-            "number",
-            "place"
-          ],
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "left": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "left_error": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "right": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "right_error": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "label",
-        "kind",
-        "left",
-        "right",
-        "left_error",
-        "right_error"
-      ],
-      "type": "object"
-    },
-    "EvaluationSample": {
-      "additionalProperties": false,
-      "properties": {
-        "groups": {
-          "type": "integer"
-        },
-        "hanchans": {
-          "type": "integer"
-        },
-        "hands": {
-          "type": "integer"
-        },
-        "planned": {
-          "type": "integer"
-        },
-        "waiting": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "groups",
-        "planned",
-        "hanchans",
-        "waiting",
-        "hands"
-      ],
-      "type": "object"
-    },
-    "EvaluationSampleGame": {
-      "additionalProperties": false,
-      "properties": {
-        "group": {
-          "type": "integer"
-        },
-        "log_id": {
-          "type": "string"
-        },
-        "lone": {
-          "type": "string"
-        },
-        "review_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "scores": {
-          "items": {
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        "seat": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "group",
-        "lone",
-        "seat",
-        "scores",
-        "log_id",
-        "review_id"
-      ],
-      "type": "object"
-    },
-    "EvaluationScoring": {
-      "additionalProperties": false,
-      "properties": {
-        "edge": {
-          "$ref": "#/components/schemas/MeanCi"
-        },
-        "key": {
-          "type": "string"
-        },
-        "lone": {
-          "items": {
-            "$ref": "#/components/schemas/MeanCi"
-          },
-          "type": "array"
-        },
-        "points": {
-          "items": {
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "spread": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/EvaluationSpread"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "key",
-        "points",
-        "edge",
-        "lone",
-        "spread"
-      ],
-      "type": "object"
-    },
-    "EvaluationSection": {
-      "additionalProperties": false,
-      "properties": {
-        "rows": {
-          "items": {
-            "$ref": "#/components/schemas/EvaluationRow"
-          },
-          "type": "array"
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "title",
-        "rows"
-      ],
-      "type": "object"
-    },
-    "EvaluationSide": {
-      "additionalProperties": false,
-      "properties": {
-        "key": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "style": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "version": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "key",
-        "name",
-        "style",
-        "version"
-      ],
-      "type": "object"
-    },
-    "EvaluationSpread": {
-      "additionalProperties": false,
-      "properties": {
-        "group_sd": {
-          "type": "number"
-        },
-        "independent_sd": {
-          "type": "number"
-        },
-        "variance_ratio": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "group_sd",
-        "independent_sd",
-        "variance_ratio"
-      ],
-      "type": "object"
-    },
     "Failed": {
       "additionalProperties": false,
       "properties": {
@@ -2058,30 +1221,6 @@
         "human"
       ],
       "type": "string"
-    },
-    "FourPlayerModes": {
-      "additionalProperties": false,
-      "properties": {
-        "avoid_fourth": {
-          "type": "integer"
-        },
-        "balanced": {
-          "type": "integer"
-        },
-        "first": {
-          "type": "integer"
-        },
-        "human": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "first",
-        "balanced",
-        "avoid_fourth",
-        "human"
-      ],
-      "type": "object"
     },
     "HeldTile": {
       "additionalProperties": false,
@@ -2166,81 +1305,6 @@
       },
       "required": [
         "id"
-      ],
-      "type": "object"
-    },
-    "LatencySnapshot": {
-      "additionalProperties": false,
-      "properties": {
-        "count": {
-          "type": "integer"
-        },
-        "max_ms": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "mean_ms": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "p50_ms": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "p90_ms": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "p99_ms": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "per_minute_15m": {
-          "type": "number"
-        },
-        "window": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "count",
-        "window",
-        "mean_ms",
-        "p50_ms",
-        "p90_ms",
-        "p99_ms",
-        "max_ms",
-        "per_minute_15m"
       ],
       "type": "object"
     },
@@ -2380,146 +1444,113 @@
       ],
       "type": "object"
     },
-    "LocalPlayers": {
-      "additionalProperties": false,
+    "LocalEdit": {
       "properties": {
-        "capacity": {
-          "type": "integer"
-        },
-        "held": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "held",
-        "capacity"
-      ],
-      "type": "object"
-    },
-    "MajsoulAccount": {
-      "additionalProperties": false,
-      "properties": {
-        "calls": {
-          "type": "integer"
-        },
-        "cap": {
-          "type": "integer"
-        },
-        "current": {
+        "east": {
           "type": "boolean"
         },
-        "left": {
-          "type": "integer"
-        },
-        "resting_seconds": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "resting_seconds",
-        "current",
-        "left",
-        "cap",
-        "calls"
-      ],
-      "type": "object"
-    },
-    "MajsoulPool": {
-      "additionalProperties": false,
-      "properties": {
-        "accounts": {
+        "events": {
           "items": {
-            "$ref": "#/components/schemas/MajsoulAccount"
+            "additionalProperties": true,
+            "type": "object"
           },
+          "maxItems": 190,
+          "minItems": 3,
           "type": "array"
         },
-        "available": {
-          "const": true,
-          "type": "boolean"
-        },
-        "calls_per_day": {
+        "focus": {
+          "minimum": 0.0,
           "type": "integer"
         },
-        "fetched": {
+        "mode": {
+          "$ref": "#/components/schemas/BotMode"
+        },
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 3,
+          "type": "array"
+        },
+        "results": {
+          "items": {},
+          "maxItems": 64,
+          "type": "array"
+        },
+        "seat": {
+          "maximum": 3.0,
+          "minimum": 0.0,
           "type": "integer"
         },
-        "fetched_24h": {
-          "type": "integer"
-        },
-        "ready_at": {
+        "source": {
           "anyOf": [
             {
-              "type": "number"
+              "pattern": "^[0-9a-f]{20}$",
+              "type": "string"
             },
             {
               "type": "null"
             }
           ]
-        },
-        "refusals": {
-          "type": "integer"
         }
       },
       "required": [
-        "available",
-        "accounts",
-        "ready_at",
-        "fetched",
-        "refusals",
-        "fetched_24h",
-        "calls_per_day"
+        "names",
+        "seat",
+        "east",
+        "mode",
+        "events",
+        "focus"
       ],
       "type": "object"
     },
-    "MeanCi": {
-      "additionalProperties": false,
+    "LocalReview": {
       "properties": {
-        "ci95_high": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "log": {
+          "additionalProperties": true,
+          "type": "object"
         },
-        "ci95_low": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "mode": {
+          "$ref": "#/components/schemas/BotMode"
         },
-        "mean": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "sem": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "seat": {
+          "maximum": 3.0,
+          "minimum": 0.0,
+          "type": "integer"
         }
       },
       "required": [
-        "mean",
-        "sem",
-        "ci95_low",
-        "ci95_high"
+        "log",
+        "seat",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "LocalRoom": {
+      "properties": {
+        "display_name": {
+          "type": "string"
+        },
+        "east": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/RoomMode"
+        },
+        "single": {
+          "default": false,
+          "type": "boolean"
+        },
+        "style": {
+          "$ref": "#/components/schemas/BotMode"
+        }
+      },
+      "required": [
+        "mode",
+        "east",
+        "style",
+        "display_name"
       ],
       "type": "object"
     },
@@ -2917,95 +1948,6 @@
       ],
       "type": "object"
     },
-    "Places": {
-      "additionalProperties": false,
-      "properties": {
-        "games": {
-          "type": "integer"
-        },
-        "key": {
-          "type": "string"
-        },
-        "place": {
-          "$ref": "#/components/schemas/MeanCi"
-        },
-        "places": {
-          "items": {
-            "type": "integer"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "key",
-        "games",
-        "places",
-        "place"
-      ],
-      "type": "object"
-    },
-    "PlayerRecord": {
-      "additionalProperties": false,
-      "properties": {
-        "deal_ins": {
-          "type": "integer"
-        },
-        "games": {
-          "type": "integer"
-        },
-        "hands": {
-          "type": "integer"
-        },
-        "places": {
-          "items": {
-            "$ref": "#/components/schemas/Places"
-          },
-          "type": "array"
-        },
-        "riichi": {
-          "type": "integer"
-        },
-        "since": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "wins": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "games",
-        "since",
-        "hands",
-        "wins",
-        "deal_ins",
-        "riichi",
-        "places"
-      ],
-      "type": "object"
-    },
-    "PlayersUnknown": {
-      "additionalProperties": false,
-      "properties": {
-        "error": {
-          "enum": [
-            "unavailable",
-            "malformed"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "error"
-      ],
-      "type": "object"
-    },
     "Pong": {
       "additionalProperties": false,
       "properties": {
@@ -3016,110 +1958,6 @@
       },
       "required": [
         "type"
-      ],
-      "type": "object"
-    },
-    "Problems": {
-      "additionalProperties": false,
-      "properties": {
-        "faults": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "type": "object"
-        },
-        "human_check_failed": {
-          "type": "integer"
-        },
-        "queue_full": {
-          "type": "integer"
-        },
-        "refused": {
-          "items": {
-            "$ref": "#/components/schemas/RefusedLinks"
-          },
-          "type": "array"
-        },
-        "review_limit": {
-          "type": "integer"
-        },
-        "review_refused": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "type": "object"
-        }
-      },
-      "required": [
-        "refused",
-        "queue_full",
-        "human_check_failed",
-        "review_limit",
-        "review_refused",
-        "faults"
-      ],
-      "type": "object"
-    },
-    "QueryDay": {
-      "additionalProperties": false,
-      "properties": {
-        "addresses": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "answered": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "calls": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "departed": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "followed": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "calls",
-        "addresses",
-        "answered",
-        "followed",
-        "departed"
       ],
       "type": "object"
     },
@@ -3183,29 +2021,6 @@
       },
       "required": [
         "receipt"
-      ],
-      "type": "object"
-    },
-    "RecentReviews": {
-      "additionalProperties": false,
-      "properties": {
-        "count": {
-          "type": "integer"
-        },
-        "mean_seconds": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "count",
-        "mean_seconds"
       ],
       "type": "object"
     },
@@ -3286,127 +2101,6 @@
         "code",
         "message",
         "params"
-      ],
-      "type": "object"
-    },
-    "RefusedLinks": {
-      "additionalProperties": false,
-      "properties": {
-        "code": {
-          "type": "string"
-        },
-        "count": {
-          "type": "integer"
-        },
-        "site": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "site",
-        "count"
-      ],
-      "type": "object"
-    },
-    "ReportFunction": {
-      "enum": [
-        "analysis",
-        "majsoul",
-        "tenhou",
-        "tables",
-        "api",
-        "bots"
-      ],
-      "type": "string"
-    },
-    "ReportRequest": {
-      "properties": {
-        "code": {
-          "anyOf": [
-            {
-              "enum": [
-                "room_not_found",
-                "invalid_token",
-                "invalid_request",
-                "service_unavailable",
-                "internal_error",
-                "not_authorized",
-                "room_not_invitable",
-                "seat_taken",
-                "round_not_finished",
-                "hand_not_found",
-                "link_unrecognized",
-                "log_not_found",
-                "log_fetch_failed",
-                "log_fetch_busy",
-                "log_fetch_quota",
-                "log_fetch_resting",
-                "link_limit",
-                "log_unreadable",
-                "log_too_long",
-                "log_unsupported",
-                "review_mode_mismatch",
-                "log_no_red_fives",
-                "log_negative_scores",
-                "log_kuikae",
-                "log_outside_our_rules",
-                "log_missing_information",
-                "log_hand_not_rebuilt",
-                "log_ambiguous_record",
-                "review_not_found",
-                "review_queue_full",
-                "review_limit",
-                "review_failed",
-                "human_check_failed",
-                "tables_full",
-                "seat_limit",
-                "branch_unavailable",
-                "game_not_finished",
-                "report_limit",
-                "dispatch_not_found",
-                "evaluation_not_found",
-                "move_stale",
-                "not_your_turn",
-                "move_illegal",
-                "hand_over",
-                "table_waiting",
-                "game_not_started",
-                "move_failed",
-                "page_outdated"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "function": {
-          "$ref": "#/components/schemas/ReportFunction"
-        },
-        "page": {
-          "pattern": "^/[A-Za-z0-9/_-]{0,63}$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "function",
-        "page",
-        "code"
-      ],
-      "type": "object"
-    },
-    "Reported": {
-      "additionalProperties": false,
-      "properties": {
-        "reported": {
-          "const": true,
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "reported"
       ],
       "type": "object"
     },
@@ -3604,96 +2298,6 @@
       ],
       "type": "object"
     },
-    "ReviewFigures": {
-      "additionalProperties": false,
-      "properties": {
-        "edits": {
-          "$ref": "#/components/schemas/EditFigures"
-        },
-        "hourly": {
-          "items": {
-            "$ref": "#/components/schemas/ReviewHour"
-          },
-          "type": "array"
-        },
-        "last_10min": {
-          "$ref": "#/components/schemas/RecentReviews"
-        },
-        "last_24h": {
-          "$ref": "#/components/schemas/DayReviews"
-        },
-        "last_30d": {
-          "$ref": "#/components/schemas/Count"
-        },
-        "users": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/Users"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "last_10min",
-        "last_24h",
-        "last_30d",
-        "hourly",
-        "users",
-        "edits"
-      ],
-      "type": "object"
-    },
-    "ReviewHour": {
-      "additionalProperties": false,
-      "properties": {
-        "four": {
-          "$ref": "#/components/schemas/FourPlayerModes"
-        },
-        "majsoul": {
-          "type": "integer"
-        },
-        "pasted": {
-          "type": "integer"
-        },
-        "people": {
-          "type": "integer"
-        },
-        "scripts": {
-          "type": "integer"
-        },
-        "simulation": {
-          "type": "integer"
-        },
-        "t": {
-          "type": "integer"
-        },
-        "table": {
-          "type": "integer"
-        },
-        "tenhou": {
-          "type": "integer"
-        },
-        "three": {
-          "$ref": "#/components/schemas/ThreePlayerModes"
-        }
-      },
-      "required": [
-        "t",
-        "people",
-        "scripts",
-        "tenhou",
-        "majsoul",
-        "table",
-        "pasted",
-        "simulation",
-        "three",
-        "four"
-      ],
-      "type": "object"
-    },
     "ReviewMode": {
       "anyOf": [
         {
@@ -3763,33 +2367,6 @@
         }
       ]
     },
-    "ReviewQueue": {
-      "additionalProperties": false,
-      "properties": {
-        "limit": {
-          "type": "integer"
-        },
-        "running": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/RunningReview"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "waiting": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "limit",
-        "waiting",
-        "running"
-      ],
-      "type": "object"
-    },
     "ReviewRequest": {
       "properties": {
         "log": {
@@ -3809,30 +2386,6 @@
         "log",
         "seat",
         "mode"
-      ],
-      "type": "object"
-    },
-    "ReviewSeconds": {
-      "additionalProperties": false,
-      "properties": {
-        "max": {
-          "type": "number"
-        },
-        "mean": {
-          "type": "number"
-        },
-        "p95": {
-          "type": "number"
-        },
-        "timed": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "mean",
-        "p95",
-        "max",
-        "timed"
       ],
       "type": "object"
     },
@@ -3917,182 +2470,6 @@
       "required": [
         "riichi",
         "discard"
-      ],
-      "type": "object"
-    },
-    "RiichiActionTraffic": {
-      "additionalProperties": false,
-      "properties": {
-        "cancelled": {
-          "type": "integer"
-        },
-        "completed": {
-          "type": "integer"
-        },
-        "failed": {
-          "type": "integer"
-        },
-        "hourly": {
-          "items": {
-            "$ref": "#/components/schemas/CallsHour"
-          },
-          "type": "array"
-        },
-        "invalid_infosets": {
-          "type": "integer"
-        },
-        "last_24h": {
-          "$ref": "#/components/schemas/QueryDay"
-        },
-        "latency": {
-          "$ref": "#/components/schemas/LatencySnapshot"
-        },
-        "mean_response_seconds": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "pending": {
-          "type": "integer"
-        },
-        "players": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/LocalPlayers"
-            },
-            {
-              "$ref": "#/components/schemas/SeatPlayers"
-            },
-            {
-              "$ref": "#/components/schemas/PlayersUnknown"
-            }
-          ]
-        },
-        "queue_rejections": {
-          "type": "integer"
-        },
-        "scope": {
-          "const": "queries_since_process_start",
-          "type": "string"
-        },
-        "uptime_seconds": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "scope",
-        "uptime_seconds",
-        "pending",
-        "players",
-        "completed",
-        "invalid_infosets",
-        "failed",
-        "queue_rejections",
-        "cancelled",
-        "mean_response_seconds",
-        "latency",
-        "last_24h",
-        "hourly"
-      ],
-      "type": "object"
-    },
-    "RiichiStats": {
-      "additionalProperties": false,
-      "properties": {
-        "action_api": {
-          "$ref": "#/components/schemas/RiichiActionTraffic"
-        },
-        "generated_at": {
-          "type": "string"
-        },
-        "links_read": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "integer"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "majsoul": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/MajsoulPool"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "majsoul_status": {
-          "enum": [
-            "unavailable",
-            "disabled",
-            "available"
-          ],
-          "type": "string"
-        },
-        "problems": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/Problems"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "queue": {
-          "$ref": "#/components/schemas/ReviewQueue"
-        },
-        "reviews": {
-          "$ref": "#/components/schemas/ReviewFigures"
-        },
-        "server": {
-          "$ref": "#/components/schemas/ServerSnapshot"
-        },
-        "tables": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/TableFigures"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "tenhou": {
-          "anyOf": [
-            {
-              "$ref": "#/components/schemas/DispatchFigures"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "generated_at",
-        "server",
-        "queue",
-        "reviews",
-        "problems",
-        "links_read",
-        "majsoul",
-        "majsoul_status",
-        "tables",
-        "tenhou",
-        "action_api"
       ],
       "type": "object"
     },
@@ -4224,30 +2601,6 @@
       ],
       "type": "object"
     },
-    "RunningReview": {
-      "additionalProperties": false,
-      "properties": {
-        "elapsed": {
-          "type": "number"
-        },
-        "estimate": {
-          "type": "number"
-        },
-        "mode": {
-          "$ref": "#/components/schemas/BotMode"
-        },
-        "source": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "elapsed",
-        "estimate",
-        "mode",
-        "source"
-      ],
-      "type": "object"
-    },
     "SeatMeta": {
       "additionalProperties": false,
       "properties": {
@@ -4268,38 +2621,6 @@
       ],
       "type": "object"
     },
-    "SeatPlayers": {
-      "additionalProperties": false,
-      "properties": {
-        "cached_by_origin": {
-          "$ref": "#/components/schemas/SeatsByOrigin"
-        },
-        "caches": {
-          "type": "integer"
-        },
-        "capacity": {
-          "type": "integer"
-        },
-        "external_capacity": {
-          "type": "integer"
-        },
-        "held": {
-          "type": "integer"
-        },
-        "held_by_origin": {
-          "$ref": "#/components/schemas/SeatsByOrigin"
-        }
-      },
-      "required": [
-        "capacity",
-        "held",
-        "held_by_origin",
-        "external_capacity",
-        "caches",
-        "cached_by_origin"
-      ],
-      "type": "object"
-    },
     "SeatRequest": {
       "properties": {
         "player_token": {
@@ -4311,70 +2632,60 @@
       ],
       "type": "object"
     },
-    "SeatsByOrigin": {
-      "additionalProperties": false,
+    "SelectedEdit": {
       "properties": {
-        "external": {
+        "index": {
           "type": "integer"
         },
-        "internal": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "external",
-        "internal"
-      ],
-      "type": "object"
-    },
-    "ServerSnapshot": {
-      "additionalProperties": false,
-      "properties": {
-        "memory_peak_mb": {
-          "type": "number"
+        "request": {
+          "$ref": "#/components/schemas/LocalEdit"
         },
-        "memory_rss_mb": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "started_at": {
+        "revision": {
           "type": "string"
-        },
-        "uptime_seconds": {
-          "type": "number"
         }
       },
       "required": [
-        "started_at",
-        "uptime_seconds",
-        "memory_rss_mb",
-        "memory_peak_mb"
+        "revision",
+        "index",
+        "request"
       ],
       "type": "object"
     },
-    "Spread": {
-      "additionalProperties": false,
+    "SelectedReview": {
       "properties": {
-        "median": {
-          "type": "number"
+        "index": {
+          "type": "integer"
         },
-        "q1": {
-          "type": "number"
+        "request": {
+          "$ref": "#/components/schemas/LocalReview"
         },
-        "q3": {
-          "type": "number"
+        "revision": {
+          "type": "string"
         }
       },
       "required": [
-        "median",
-        "q1",
-        "q3"
+        "revision",
+        "index",
+        "request"
+      ],
+      "type": "object"
+    },
+    "SelectedRoom": {
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "request": {
+          "$ref": "#/components/schemas/LocalRoom"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision",
+        "index",
+        "request"
       ],
       "type": "object"
     },
@@ -4431,88 +2742,6 @@
       ],
       "type": "object"
     },
-    "TableFigures": {
-      "additionalProperties": false,
-      "properties": {
-        "deal_ins": {
-          "type": "integer"
-        },
-        "finished": {
-          "type": "integer"
-        },
-        "four": {
-          "$ref": "#/components/schemas/TableRecords"
-        },
-        "hands": {
-          "type": "integer"
-        },
-        "hourly": {
-          "items": {
-            "$ref": "#/components/schemas/TablesHour"
-          },
-          "type": "array"
-        },
-        "last_24h": {
-          "$ref": "#/components/schemas/TablesDay"
-        },
-        "opened": {
-          "type": "integer"
-        },
-        "playing": {
-          "type": "integer"
-        },
-        "riichi": {
-          "type": "integer"
-        },
-        "since": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "three": {
-          "$ref": "#/components/schemas/TableRecords"
-        },
-        "wins": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "three",
-        "four",
-        "playing",
-        "since",
-        "opened",
-        "finished",
-        "last_24h",
-        "hands",
-        "wins",
-        "deal_ins",
-        "riichi",
-        "hourly"
-      ],
-      "type": "object"
-    },
-    "TableRecords": {
-      "additionalProperties": false,
-      "properties": {
-        "current": {
-          "$ref": "#/components/schemas/PlayerRecord"
-        },
-        "every": {
-          "$ref": "#/components/schemas/PlayerRecord"
-        }
-      },
-      "required": [
-        "current",
-        "every"
-      ],
-      "type": "object"
-    },
     "TableRequest": {
       "properties": {
         "display_name": {
@@ -4540,66 +2769,6 @@
       ],
       "type": "object"
     },
-    "TablesDay": {
-      "additionalProperties": false,
-      "properties": {
-        "finished": {
-          "type": "integer"
-        },
-        "opened": {
-          "type": "integer"
-        },
-        "scripts": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "opened",
-        "finished",
-        "scripts"
-      ],
-      "type": "object"
-    },
-    "TablesHour": {
-      "additionalProperties": false,
-      "properties": {
-        "east": {
-          "type": "integer"
-        },
-        "finished": {
-          "type": "integer"
-        },
-        "hanchan": {
-          "type": "integer"
-        },
-        "scripts": {
-          "type": "integer"
-        },
-        "single": {
-          "type": "integer"
-        },
-        "t": {
-          "type": "integer"
-        },
-        "take_over": {
-          "type": "integer"
-        },
-        "unfinished": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "t",
-        "finished",
-        "unfinished",
-        "scripts",
-        "hanchan",
-        "east",
-        "single",
-        "take_over"
-      ],
-      "type": "object"
-    },
     "TenhouLog": {
       "additionalProperties": true,
       "type": "object"
@@ -4611,98 +2780,6 @@
         "avoid_third"
       ],
       "type": "string"
-    },
-    "ThreePlayerModes": {
-      "additionalProperties": false,
-      "properties": {
-        "avoid_third": {
-          "type": "integer"
-        },
-        "balanced": {
-          "type": "integer"
-        },
-        "first": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "first",
-        "balanced",
-        "avoid_third"
-      ],
-      "type": "object"
-    },
-    "Users": {
-      "additionalProperties": false,
-      "properties": {
-        "last_24h": {
-          "type": "integer"
-        },
-        "last_30d": {
-          "$ref": "#/components/schemas/UsersByService"
-        },
-        "last_7d": {
-          "type": "integer"
-        },
-        "reviews": {
-          "type": "integer"
-        },
-        "tables": {
-          "type": "integer"
-        },
-        "tenhou": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "last_24h",
-        "last_7d",
-        "reviews",
-        "tables",
-        "tenhou",
-        "last_30d"
-      ],
-      "type": "object"
-    },
-    "UsersByService": {
-      "additionalProperties": false,
-      "properties": {
-        "reviews": {
-          "type": "integer"
-        },
-        "tables": {
-          "type": "integer"
-        },
-        "tenhou": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "reviews",
-        "tables",
-        "tenhou"
-      ],
-      "type": "object"
-    },
-    "WhomHour": {
-      "additionalProperties": false,
-      "properties": {
-        "people": {
-          "type": "integer"
-        },
-        "scripts": {
-          "type": "integer"
-        },
-        "t": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "t",
-        "people",
-        "scripts"
-      ],
-      "type": "object"
     }
   },
   "socket": {

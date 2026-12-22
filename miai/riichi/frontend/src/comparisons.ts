@@ -22,36 +22,15 @@
 import React from 'react';
 import { API_ORIGIN, createApi, readPublicJson } from '@miai/ui';
 import type { RequestHeaders } from '@miai/ui';
-import type { BotMode, EditRequest, Paths, ReviewRequest } from './generated/contract';
+import type { BotMode, Paths, ReviewRequest } from './generated/contract';
 import { modesFor, STYLE_LETTERS, type Players, type ReviewMode, type TenhouLog } from './review/review';
 import { askReview, editReview, openEvents, type EditSubmission } from './api';
 import { desktop } from './desktop';
 import { withReview } from './web/shelf';
+import type { LocalRoom, Paths as DesktopPaths } from '@viewer/contract';
 import { modelRows, reviewName, rowsFor } from './modelList';
 
-/** The desktop's own routes: an entry of the size's model list, named by the list's revision and its index there, and
- *  the request the site's route takes, its mode (a table's style) the entry's. Each answers as the site's route does. */
-type LocalRoom = Omit<Paths['POST /api/rooms']['body'], 'style'> & { style: BotMode };
-interface LocalPaths {
-  'POST /api/local/reviews': {
-    params: never; query: never;
-    body: { revision: string; index: number; request: Omit<ReviewRequest, 'mode'> & { mode: BotMode } };
-    response: Paths['POST /api/reviews']['response'];
-  };
-  'POST /api/local/edits/review': {
-    params: never; query: never;
-    body: { revision: string; index: number; request: Omit<EditRequest, 'mode'> & { mode: BotMode } };
-    response: Paths['POST /api/edits/review']['response'];
-  };
-  'POST /api/local/rooms': {
-    params: never; query: never;
-    body: { revision: string; index: number; request: LocalRoom };
-    response: Paths['POST /api/rooms']['response'];
-    accepted: Paths['POST /api/rooms']['accepted'];
-  };
-}
-
-const api = createApi<LocalPaths>();
+const api = createApi<DesktopPaths>();
 
 /** One comparison asked for beside a main review: what it is called, whether an external program makes it, and how its
  *  asking went: still being asked, started as the review `id`, or refused by the desktop. Every entry has its place from
@@ -148,7 +127,7 @@ export async function askLocalReviews(revision: string, chosen: readonly ChosenM
   return (await askModels(chosen, ask, 0)).id;
 }
 
-/** Submit in order of preference, retaining display order. Each POST consumes its own human check.
+/** Submit in order of preference, retaining display order. Each POST passes its own check.
  *  Polling one accepted review never holds up the next submission. */
 async function askModels<T extends Pick<ChosenModel, 'name' | 'external'>>(chosen: readonly T[],
     ask: (model: T) => Promise<Paths['POST /api/reviews']['response']>, preferred: number) {
@@ -236,7 +215,7 @@ async function submitComparison(id: string, { edit, headers }: ComparisonSource,
     : api('POST /api/local/reviews', { body: { ...local, request: { log, seat, mode } }, headers });
 }
 
-/** Reserve a place before asking. Only submission uses the shared human check, the reviews run independently.
+/** Reserve a place before asking. Only submission passes the shared check, the reviews run independently.
  *  Retrying a refusal reuses its place. A reload cannot revive an interrupted submission. */
 export async function addComparison(id: string, main: string, source: ComparisonSource, offer: Offer, retry: number | null): Promise<void> {
   if (running.has(id)) return;

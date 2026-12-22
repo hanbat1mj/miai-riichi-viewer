@@ -14,17 +14,10 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Failures of our own code, kept where they can be seen and replayed.
+"""Record unexpected failures with a location and replayable evidence.
 
-A fault is anything a valid request runs into because of a defect of ours: the reader refusing a log that came from
-Tenhou, Mahjong Soul or our own tables, the tracker losing a game it was given, a background loop raising. It is not a
-player's mistake, so the player is not told it was theirs. Each fault is logged at ERROR with its kind, counted by kind
-for operator statistics; health counts it once through its app/job record or a background fault event. When given,
-its evidence (the input that met it, never an address) is written to ``<directory>/<UTC day>/<kind>-<digest>.json`` so it can be replayed and become a test.
-
-What travels to the request log, and on to the health watcher's alerts, is the fault's kind, its id and its place:
-where in our code it happened, a file and a line (``place_of`` an error, ``place_here`` for a fault no error raised).
-Its free text and evidence never leave the machine that recorded it.
+The request log receives the fault kind, identifier and code location. Detailed error text
+and evidence stay on this computer. Each input has a stable filename within its UTC day.
 """
 
 from __future__ import annotations
@@ -43,10 +36,10 @@ from typing import Optional
 from miai.requests.fields import fault_function
 from miai.requests.record import SCHEMA
 from miai.requests.sender import RequestLogSender
+from miai.server.revision import ROOT
 from miai.server.slots import SlotCounters
 
 log = logging.getLogger("miai.server.faults")
-ROOT = Path(__file__).resolve().parents[2]  # the miai.moe checkout
 
 
 def _place(frames: list[traceback.FrameSummary]) -> str:

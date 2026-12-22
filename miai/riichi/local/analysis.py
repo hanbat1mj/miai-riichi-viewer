@@ -24,41 +24,74 @@ from functools import partial
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import time
 from typing import Callable, Literal
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel
 
-from riichi_runtime.game.table_rules import tenhou_table
-
 from miai.requests.middleware import facts
-from miai.riichi.analysis_routes import checked, submit_edit_review, submit_review
+from miai.riichi.admission import Asker, Entry, LocalAdmission
+from miai.riichi.analysis_routes import checked, read_tenhou, submit_edit_review, submit_review
 from miai.riichi.backend import Backend
 from miai.riichi.broker_reviews import BrokerReviews
-from miai.riichi.edit_requests import edit_id
 from miai.riichi.game_book import ROOM_PLAYERS
+from miai.riichi.local import majsoul
 from miai.riichi.local.bot_connection import BotError, Connections
 from miai.riichi.local.bots import BotSession
-from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, selected_opponent
+from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, remote_projection_bot, selected_opponent
 from miai.riichi.local.policy import review_policy
 from miai.riichi.messages import REVIEW_MODES, BotMode, EditReview, ReviewRun
-from miai.riichi.modes import BOT_IDS, bot_for
-from miai.riichi.review_requests import recorded_fields, refused, review_id
+from miai.riichi.modes import BOT_IDS, bot_for, catalog_revision
+from miai.riichi.review_requests import MAJSOUL, MAJSOUL_HOSTS, refused, review_players
 from miai.riichi.server.room_routes import check_table_capacity, submit_table
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import EditRequest, OpenedTable, ReviewProgress, ReviewRequest, TableRequest
 from miai.riichi.worker.prepare_handlers import PrepareHandlers
 from miai.riichi.worker.review_handlers import ReviewHandlers
 from miai.server.broker.commands import Receipt
+from miai.server.broker.jobs import JobTable
 from miai.server.errors import PlayerError
 from miai.server.protocol import PageRouter
+
+
+async def read_desktop_link(request: Request, text: str, *, pending: majsoul.PendingReads) -> Response:
+    """Read Mahjong Soul links through the site. Keep the game and any subsequent review local."""
+    if urlsplit(text).hostname not in MAJSOUL_HOSTS:
+        return await read_tenhou(request, text)
+    state = request.app.state.gateway
+    state.request_facts(request).setdefault('refs', {})['site'] = MAJSOUL
+    reading = asyncio.create_task(majsoul.read_link(text, pending = pending, logs = state.logs, origins = state.origins))
+
+    # FastAPI has consumed the link body. Stop waiting for a challenge or a result when its window goes away.
+    async def disconnected() -> None:
+        while True:
+            if (await request.receive())['type'] == 'http.disconnect':
+                # Cancel before a concurrently finishing proof can submit in the next event loop turn.
+                reading.cancel()
+                return
+
+    closed = asyncio.create_task(disconnected())
+    try:
+        done, _ = await asyncio.wait((reading, closed), return_when = asyncio.FIRST_COMPLETED)
+        if closed in done:
+            closed.result()
+            return Response(status_code = 499)
+        return reading.result()
+    finally:
+        closed.cancel()
+        if not reading.cancelling():
+            reading.cancel()
+        await asyncio.gather(closed, reading, return_exceptions = True)
 
 
 @dataclass(frozen = True)
 class Engines:
     choices: Path
     bindings: Bindings
+    catalog_connections: Connections
     connections: Connections
     new_id: Callable[[], str]
 
@@ -83,7 +116,7 @@ class Engines:
         if isinstance(chosen, LocalBot):
             return chosen.model
         if isinstance(chosen, Opponent):
-            return library.bots(players)[0]
+            return remote_projection_bot(library, players)
         return bot_for(players, mode)
 
     def engine(self, id: str) -> LocalBot | Opponent | None:
@@ -91,11 +124,33 @@ class Engines:
 
 
 @dataclass(frozen = True)
+class SelectedReviewer(Asker):
+    engine: LocalBot | Opponent
+
+
+class DesktopAdmission(LocalAdmission):
+    """Commit the selected engine together with its job, before a worker can see either."""
+
+    def enter_in(self, conn: sqlite3.Connection, jobs: JobTable, entry: Entry, asker: Asker) -> int | None:
+        row = super().enter_in(conn, jobs, entry, asker)
+        if isinstance(asker, SelectedReviewer):
+            Bindings.assign_in(conn, 'review/' + entry.id, asker.engine)
+        return row
+
+
+@dataclass(frozen = True)
 class DesktopBackend(Backend):
     engines: Engines
 
     def make_reviews(self, publisher) -> BrokerReviews:
-        return DesktopReviews(self.jobs, publisher, self.stores, schemas = self.events.schemas, engines = self.engines)
+        return DesktopReviews(self.jobs, publisher, self.stores, schemas = self.events.schemas, admission = self.admission,
+                              engines = self.engines)
+
+
+def selected_revision(engine: LocalBot | Opponent, players: int, models: dict) -> str:
+    if isinstance(engine, LocalBot):
+        return engine.fingerprint(models[str(players)][engine.model])
+    return engine.fingerprint()
 
 
 class DesktopReviews(BrokerReviews):
@@ -111,47 +166,39 @@ class DesktopReviews(BrokerReviews):
         engine = self.engines.engine(result)
         if isinstance(engine, Opponent):
             raise PlayerError('branch_unavailable', 'Select an integrated bot to continue this hand.')
-        if isinstance(engine, LocalBot):
+        if isinstance(engine, LocalBot) and result != id:
             self.engines.bindings.assign('review/' + id, engine)
         return payload
 
-    def table_model(self, request: ReviewRun, pool: dict, header: dict) -> str | None:
+    def table_model(self, request: ReviewRun, pool: dict, header: dict, asker: Asker) -> tuple[str | None, Asker]:
         if "desktop_opponent" not in header:
-            return self.analysis_model(request, pool)
+            return self.analysis_model(request, pool, asker)
         engine = Opponent.read(header["desktop_opponent"])
         if isinstance(engine, Opponent) and "review" not in engine.profile["roles"]:
             raise PlayerError("service_unavailable", "Choose a review model in the game library.")
-        return self.bind_review(engine, request, pool, len(header["styles"]))
+        return self.selected_reviewer(engine, pool, len(header["styles"]), asker)
 
-    def model_for_selection(self, selection: Selection, request: ReviewRun | EditReview, pool: dict) -> str | None:
+    def model_for_selection(self, selection: Selection, request: ReviewRun | EditReview, pool: dict,
+                            asker: Asker) -> tuple[str | None, Asker]:
         models = pool["models"]
-        if isinstance(request, EditReview):
-            players = len(request.events[1]['scores'])
-        else:
-            rules = tenhou_table(recorded_fields(request.log))
-            if rules is None:
-                return None
-            players = rules.players
+        players = review_players(request)
+        if players is None:
+            return None, asker
         engine = selection.resolve(self.engines, players, mode = request.mode, role = 'review')
         if engine is None:
-            return models[str(players)][bot_for(players, request.mode)]
-        return self.bind_review(engine, request, pool, players)
+            return catalog_revision(players, request.mode, models), asker
+        return self.selected_reviewer(engine, pool, players, asker)
 
-    def simulation_model(self, review: str, mode: str, players: int, models: dict) -> str:
+    def simulation_model(self, review: str, mode: str, players: int, pool: dict, asker: Asker) -> tuple[str, Asker]:
         engine = self.engines.engine(review)
         if isinstance(engine, LocalBot):
-            return engine.fingerprint(models[str(players)][engine.model])
-        return super().simulation_model(review, mode, players, models)
+            return self.selected_reviewer(engine, pool, players, asker)
+        return super().simulation_model(review, mode, players, pool, asker)
 
-    def bind_review(self, engine: LocalBot | Opponent, request: ReviewRun | EditReview, pool: dict, players: int) -> str:
-        model = engine.fingerprint(pool["models"][str(players)][engine.model]) if isinstance(engine, LocalBot) else engine.fingerprint()
-        if isinstance(request, EditReview):
-            id = edit_id(request.events, request.names, request.seat, request.east, request.mode, model,
-                         history_belief = pool['queues']['riichi.prepared.edit.v4']['history_belief'])
-        else:
-            id = review_id(request.log, request.seat, request.mode, model)
-        self.engines.bindings.assign('review/' + id, engine)
-        return model
+    @staticmethod
+    def selected_reviewer(engine: LocalBot | Opponent, pool: dict, players: int, asker: Asker) -> tuple[str, SelectedReviewer]:
+        model = selected_revision(engine, players, pool["models"])
+        return model, SelectedReviewer(asker.address, asker.ask, asker.facts, engine)
 
 
 class Selection(BaseModel):
@@ -163,7 +210,7 @@ class Selection(BaseModel):
     def resolve(self, engines: Engines, players: int, *, mode: str, role: Literal['play', 'review']) -> LocalBot | Opponent | None:
         try:
             slot = self.slot(engines.choices, players, mode = mode, role = role)
-            return selected_opponent(slot, players, engines.connections, role)
+            return selected_opponent(slot, players, engines.catalog_connections, role)
         except (BotError, OSError, ValueError, KeyError) as error:
             raise PlayerError('service_unavailable', 'Check the selected model in Settings.') from error
 
@@ -212,7 +259,8 @@ def install_model_routes(app: FastAPI, tables: TableGateway, engines: Engines) -
     async def open_room(body: SelectedRoom, request: Request) -> OpenedTable:
         table = body.request
         check_table_capacity(table, tables)
-        await request.app.state.gateway.admission.checked(request.headers.get('x-human-check'), request)
+        admission = request.app.state.gateway.admission
+        await admission.check(request)
         players = ROOM_PLAYERS[table.mode]
         request_id = facts(request).get('request_id') or engines.new_id()
 
@@ -227,7 +275,7 @@ def install_model_routes(app: FastAPI, tables: TableGateway, engines: Engines) -
             await asyncio.to_thread(bind)
         except PlayerError as error:
             raise refused(error) from None
-        return await submit_table(table, request, tables, request_id = request_id)
+        return await submit_table(table, request, tables, admission, request_id = request_id)
 
     @page.post('/api/local/reviews')
     async def compare(body: SelectedReview, request: Request) -> ReviewProgress:
@@ -261,19 +309,11 @@ class DesktopHandlers(ReviewHandlers):
         super().__init__(**kwargs)
         self.engines = engines
 
-    def simulate(self, message, id: str) -> dict:
-        source = self.engines.engine(message.body.simulate.review)
-        if isinstance(source, LocalBot):
-            self.engines.bindings.assign('review/' + id, source)
-        return super().simulate(message, id)
-
     def revision(self, id: str, players: int, mode: str) -> str:
         engine = self.engines.engine(id)
         if engine is None:
             return super().revision(id, players, mode)
-        if isinstance(engine, LocalBot):
-            return engine.fingerprint(self.models[str(players)][engine.model])
-        return engine.fingerprint()
+        return selected_revision(engine, players, self.models)
 
     def review_result(self, message, input) -> str:
         return self.bind_result(message.message_id, super().review_result(message, input))
@@ -282,9 +322,10 @@ class DesktopHandlers(ReviewHandlers):
         return self.bind_result(message.body.simulate.review, super().simulation_result(message))
 
     def bind_result(self, source: str, result: str) -> str:
-        engine = self.engines.engine(source)
-        if engine is not None and source != result:
-            self.engines.bindings.assign("review/" + result, engine)
+        if source != result:
+            engine = self.engines.engine(source)
+            if engine is not None and self.engines.engine(result) != engine:
+                self.engines.bindings.assign("review/" + result, engine)
         return result
 
     def presentation(self, id: str, players: int, bot: str):

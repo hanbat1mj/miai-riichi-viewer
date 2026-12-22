@@ -49,52 +49,6 @@ class FollowHistory(Protocol):
     def followed(self, previous: Any, answer: Any, update: Any, start: Any) -> bool | None: ...
 
 
-class InfosetHistory:
-    """Card-game history semantics shared by validation and log statistics."""
-
-    lookback_seconds = 0
-
-    def __init__(self, own_action: Callable[[str, str], str | None], *,
-                 starts_game: Callable[[str], bool] | None, settled: Callable[[str], str]) -> None:
-        self._own_action = own_action
-        self._starts_game = starts_game
-        self._settled = settled
-
-    def parse(self, raw: Any) -> str:
-        if not isinstance(raw, str) or not raw or len(raw) > 8192:
-            raise InvalidInfosetError("The input is one infoset string.")
-        try:
-            for segment in raw.split('|'):
-                action = self._own_action(raw, segment)
-                if action is not None and (type(action) is not str or not action):
-                    raise InvalidInfosetError('A recorded action must be a nonempty string.')
-            if self._starts_game is not None:
-                self._starts_game(raw)
-            self._settled(raw)
-        except ValueError as error:
-            raise InvalidInfosetError('The infoset history has an invalid segment.') from error
-        return raw
-
-    def starts_game(self, update: str) -> bool:
-        if self._starts_game is not None:
-            return self._starts_game(update)
-        return all(self._own_action(update, segment) is None for segment in update.split("|")[1:])
-
-    def continuation(self, previous: str, update: str) -> str:
-        settled = self._settled(previous)
-        if not update.startswith(settled + "|"):
-            raise InvalidInfosetError("This input does not extend the previous query; start a new game with this player.")
-        return update[len(settled) + 1:].partition("|")[0]
-
-    def resent(self, previous: str, update: str) -> bool:
-        """An infoset is the whole view: the same one again is the same query, not a later decision."""
-        return update == previous
-
-    def followed(self, previous: str, answer: str, update: str, start: Any) -> bool:
-        played = self._own_action(update, self.continuation(previous, update))
-        return played is None or played == answer
-
-
 @dataclass(frozen = True)
 class FollowReport:
     since: float

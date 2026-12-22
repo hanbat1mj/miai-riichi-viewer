@@ -14,19 +14,10 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Durable pool admission descriptors and consumer-proven worker liveness."""
-
-import time
-from typing import Callable, Protocol
+"""Durable admission descriptors used by both gateways."""
 
 from miai.server.broker.client import BrokerUnavailable
 from miai.server.broker.jobs import JobTable
-
-
-class ManagementAPI(Protocol):
-    vhost: str
-
-    def request(self, method: str, path: str, *, timeout: float | None = None): ...
 
 
 def pool_descriptor(jobs: JobTable, pool: str, queue: str) -> dict:
@@ -38,24 +29,3 @@ def pool_descriptor(jobs: JobTable, pool: str, queue: str) -> dict:
     if queue not in row['state']['queues']:
         raise ValueError(f"Pool {pool}'s admission descriptor has no queue {queue}.")
     return row
-
-
-class LivePools:
-    def __init__(self, jobs: JobTable, management: ManagementAPI, *, clock: Callable[[], float] = time.monotonic) -> None:
-        self.jobs, self.management, self.clock = jobs, management, clock
-        self.consumers: set[tuple[str, str]] = set()
-        self.read_at: float | None = None
-
-    def current(self, pool: str, queue: str) -> dict:
-        now = self.clock()
-        if self.read_at is None or now - self.read_at >= 2:
-            try:
-                consumers = self.management.request("GET", f"consumers/{self.management.vhost}")
-            except RuntimeError:
-                raise BrokerUnavailable("The broker could not establish a live worker identity.") from None
-            self.consumers = {(row["queue"]["name"], row["consumer_tag"]) for row in consumers}
-            self.read_at = now
-        live = [row for row in self.jobs.pools(pool) if (queue, f"{pool}:{row['worker']}") in self.consumers]
-        if not live:
-            raise BrokerUnavailable(f"Queue {queue} has no warm consumer.")
-        return max(live, key = lambda row: (row["started_at"], row["worker"]))

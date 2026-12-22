@@ -37,7 +37,7 @@ READS = tuple(re.compile(path) for path in (
     r"/api/human-check", r"/api/commands", rf"/api/reviews/{ID}(?:/copy)?", rf"/api/review-logs/{ID}",
     rf"/log/{ID}",
 ))
-# Work a visitor asks for, with how many an address may ask in an hour. The day's own allowances are the app's (limits.py).
+# Work a visitor asks for, with how many an address may ask in an hour. The day's own allowances are the app's (allowances.py).
 WRITES = tuple((re.compile(path), kind, hourly) for path, kind, hourly in (
     (r"/api/logs", "link", 30),
     (r"/api/reviews", "review", 40),

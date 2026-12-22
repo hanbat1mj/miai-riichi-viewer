@@ -15,6 +15,5 @@
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
 -r requirements.txt
-httpx==0.29.0
 pytest==9.2.0
 scipy==1.18.1

@@ -27,7 +27,7 @@ from riichi_runtime.game.review import Option, ReviewedGame, check_review, summa
 from riichi_runtime.game.tenhou6 import TenhouGame, TenhouLogError, UnsupportedTenhouLog, read_tenhou6
 
 from miai.riichi.modes import Scoring, finish_scoring
-from miai.riichi.review_requests import SIMULATION, SIMULATION_PACE, _digest
+from miai.riichi.review_requests import SIMULATION, SIMULATION_PACE, _digest, recorded_result
 from miai.riichi.review_store import FORMAT, checked_miai_seats, quantized, quantized_seats
 from miai.server.errors import PlayerError
 
@@ -75,7 +75,7 @@ def recorded_results(log_json: dict) -> list:
 
     A hand missing its result still occupies its position in the review.
     """
-    return [entry[-1] if len(entry) in (14, 17) and isinstance(entry[-1], list) else [] for entry in log_json["log"]]
+    return [recorded_result(entry) for entry in log_json["log"]]
 
 
 def viewer_refusal(reason: str, detail: str | None = None) -> PlayerError:

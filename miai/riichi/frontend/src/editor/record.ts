@@ -15,7 +15,7 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 import type { TableState } from '../board/replay.js';
-import { replay, replayRound, viewerHistory } from '../board/replay.js';
+import { copyEvents, replay, replayRound, viewerHistory } from '../board/replay.js';
 import { EMPTY, HIDDEN, kindOf } from '../board/tiles.js';
 import { rulesFor } from '../board/rules.js';
 import type { TableRules } from '../board/rules.js';
@@ -140,7 +140,7 @@ export function positionOf(state: TableState, review: { names: string[]; seat: n
   source: string | null): Position {
   let first = state.at;
   while (first > 0 && review.events[first].type !== 'start_kyoku') first -= 1;
-  const events: MjaiEvent[] = structuredClone([review.events[0], ...review.events.slice(first, state.at + 1)]);
+  const events: MjaiEvent[] = copyEvents([review.events[0], ...review.events.slice(first, state.at + 1)]);
   const last = events[events.length - 1];
   last.tehai_seat = review.seat;
   const own = events.filter(event => event.actor === review.seat && HELD_CHANGES.includes(event.type));

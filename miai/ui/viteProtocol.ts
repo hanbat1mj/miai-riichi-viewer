@@ -26,20 +26,12 @@ export function protocolIdentity(game: Game): string {
   return crypto.createHash('sha256').update(fs.readFileSync(new URL(`../${game}/contract.json`, import.meta.url))).digest('hex');
 }
 
-/** Publish a staged copy with the bundles before the live entry changes. Pages read it without caching. */
+/** The desktop server and the reload check both read index.html. */
 export function miaiProtocol(game: Game): Plugin {
   return {
     name: 'miai-protocol',
     transformIndexHtml() {
       return [{ tag: 'meta', attrs: { name: 'miai-protocol', content: protocolIdentity(game) }, injectTo: 'head' }];
-    },
-    generateBundle: {
-      order: 'post',
-      handler(_options, bundle) {
-        const entry = bundle['index.html'];
-        if (entry === undefined || entry.type !== 'asset') return;
-        this.emitFile({ type: 'asset', fileName: 'assets/entry.html', source: entry.source });
-      },
     },
   };
 }

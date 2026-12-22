@@ -23,6 +23,7 @@ from functools import partial
 import os
 from pathlib import Path
 import secrets
+import sqlite3
 import time
 from typing import AsyncContextManager, AsyncIterator, Callable, Protocol
 
@@ -32,13 +33,20 @@ from pydantic import BaseModel
 from miai.server.file_io import file_lock as lock_descriptor
 from miai.server.action_follow import InvalidInfosetError
 from miai.server.database import Database
-from miai.server.inference import ActionTasks, ModelLock, Priority, run_threaded
+from miai.server.inference import ActionTasks, ModelLock, Priority
+from miai.server.thread_work import run_threaded
 from miai.server.seats.tasks import SeatCapacityError, SeatInputError, SeatStaleError, check_decision
-from miai.server.seats.admission import CACHE_HOLD_SECONDS, PLAYER_DESCRIPTION, SeatAdmission
+from miai.server.seats.admission import CACHE_HOLD_SECONDS, PLAYER_DESCRIPTION
+from miai.server.seats.handler import SeatAccess
+
+
+def pending_players(conn: sqlite3.Connection) -> set[str]:
+    """Keep every unanswered operation, including one left across a restart."""
+    return {row[0] for row in conn.execute("SELECT seat_id FROM action_pending")}
 
 
 class ActionHandler(Protocol):
-    admission: SeatAdmission
+    admission: SeatAccess
 
     def run(self, call: BaseModel, *, enqueued_at: float, record_id: str) -> dict: ...
 

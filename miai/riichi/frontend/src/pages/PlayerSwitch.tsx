@@ -19,18 +19,26 @@ import { reviewerLabels } from '../reviewerLabels';
 import type { Players } from '../board/rules';
 import './player-switch.css';
 
-/** The home's table size beside its title: two labels on one track, the chosen one carried by a plate that slides
- *  under it. Each label is its own button, so a click or the keyboard picks it directly. */
-export default function PlayerSwitch({ players, onPlayers }: { players: Players; onPlayers: (players: Players) => void }): JSX.Element {
-  const t = useStrings(reviewerLabels);
+/** Two labels on one track, the chosen one carried by a plate that slides under it. Each label is its own button, so
+ *  a click or the keyboard picks it directly. */
+export function PairSwitch<K>({ label, value, options, onChange }: {
+  label: string; value: K; options: readonly [{ key: K; label: string }, { key: K; label: string }]; onChange: (key: K) => void;
+}): JSX.Element {
   return (
-    <div className="player-switch" role="group" aria-label={t.players} data-players={players}>
+    <div className="player-switch" role="group" aria-label={label} data-second={value === options[1].key}>
       <span className="player-switch-plate" aria-hidden="true" />
-      {([4, 3] as const).map(n => (
-        <button type="button" key={n} aria-pressed={players === n} onClick={() => onPlayers(n)}>
-          {n === 4 ? t.fourPlayer : t.threePlayer}
+      {options.map(option => (
+        <button type="button" key={String(option.key)} aria-pressed={value === option.key} onClick={() => onChange(option.key)}>
+          {option.label}
         </button>
       ))}
     </div>
   );
+}
+
+/** The home's table size beside its title. */
+export default function PlayerSwitch({ players, onPlayers }: { players: Players; onPlayers: (players: Players) => void }): JSX.Element {
+  const t = useStrings(reviewerLabels);
+  return <PairSwitch<Players> label={t.players} value={players} onChange={onPlayers}
+    options={[{ key: 4, label: t.fourPlayer }, { key: 3, label: t.threePlayer }]} />;
 }

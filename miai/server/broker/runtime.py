@@ -14,14 +14,14 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Broker processes read the same service inventory and deployment configuration."""
+"""Shared resources for the in-process workers."""
 
 from dataclasses import dataclass
 
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.events import Classifier, JobEvents
-from miai.server.broker.messages import Schemas
-from miai.server.broker.topology import Credentials, Topology
+from miai.server.broker.schemas import Schemas
+from miai.server.broker.topology import Topology
 from miai.server.faults import Faults
 
 
@@ -41,9 +41,7 @@ class Game:
 
 @dataclass(frozen = True)
 class Runtime:
-    topology: Topology
-    credentials: Credentials
-    faults: Faults
     games: dict[str, Game]
+    topology: Topology
     events: JobEvents
     schemas: Schemas

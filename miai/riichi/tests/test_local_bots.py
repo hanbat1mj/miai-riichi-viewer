@@ -33,8 +33,8 @@ from websockets.sync.server import serve
 from miai.riichi.local.bot_connection import BotError, Connections, Endpoint, HELLO, discover, exchange
 from miai.riichi.local.bots import BotSession
 from miai.riichi.local.opponents import selected_opponent
-from miai.server.broker.messages import PROBE
-from miai.server.broker.watchdog import WATCHDOG_EXIT, Watchdog
+from miai.server.broker.schemas import PROBE
+from miai.server.broker.watchdog import Watchdog
 
 
 @contextmanager
@@ -146,21 +146,21 @@ def test_unavailable_profile_cannot_replace_a_selected_engine():
             selected_opponent(slot, 3, Connections(), 'review')
 
 
-def choice_engine(ws, profile, stream, *, disconnect):
+def choice_engine(ws, profile, observe, *, disconnect):
     assert receive(ws) == HELLO
     send(ws, dict(HELLO, type = 'catalog', profiles = [profile]))
     for message in map(json.loads, ws):
         if message['type'] == 'open':
-            send(ws, dict(type = 'ready', session = session_id(), profile = profile))
+            send(ws, dict(type = 'ready', session = message['session'], profile = profile))
         elif message['type'] == 'decide':
-            if disconnect and stream:
+            if disconnect and message['seq'] > 1:
                 ws.close()
                 return
-            stream.extend(message['events'])
-            send(ws, dict(type = 'decision', chosen = 0, seq = message['seq'], session = session_id(),
+            observe(message['events'])
+            send(ws, dict(type = 'decision', chosen = 0, seq = message['seq'], session = message['session'],
                           analysis = [], policy = dict(kind = 'choice')))
         else:
-            send(ws, dict(type = 'closed', session = session_id()))
+            send(ws, dict(type = 'closed', session = message['session']))
 
 
 def test_transport_loss_reopens_from_committed_hand_and_retries_the_delta():
@@ -171,7 +171,7 @@ def test_transport_loss_reopens_from_committed_hand_and_retries_the_delta():
     def opponent(ws):
         stream = []
         streams.append(stream)
-        choice_engine(ws, profile, stream, disconnect = len(streams) == 1)
+        choice_engine(ws, profile, stream.extend, disconnect = len(streams) == 1)
 
     with listening(opponent) as port:
         session = BotSession(Endpoint('miai', '127.0.0.1', port, 'test'), profile, session_id, Connections())
@@ -196,12 +196,12 @@ def test_timeout_retry_resends_the_recorded_hand_on_a_new_session():
     def engine(ws):
         stream = []
         streams.append(stream)
-        choice_engine(ws, profile, stream, disconnect = False)
+        choice_engine(ws, profile, stream.extend, disconnect = False)
 
     with listening(engine) as port:
         session = BotSession(Endpoint('miai', '127.0.0.1', port, 'test'), profile, session_id, Connections())
         owner = SimpleNamespace(model = SimpleNamespace(players = 4, library = library()), identity = None)
-        codec = BotCodec(owner, session)
+        codec = BotCodec(owner, session, owner.model.library.bots(4)[0])
         history = position()
         state = SimpleNamespace(settings = dict(SETTINGS, seat = 0),
                                 opening = dict(history[0], id = 0, num_players = 4, aka_flag = True),
@@ -279,26 +279,24 @@ def test_external_wait_excludes_only_socket_time_from_the_delivery(monkeypatch, 
     monkeypatch.setattr(ClientConnection, 'recv', slow_recv)
 
     async def scenario(ws):
-        exited, records = [], []
-        timer = Watchdog(None, 'worker', SimpleNamespace(record = lambda **kw: records.append(kw)),
-                         terminate = exited.append, clock = lambda: now[0])
+        records = []
+        timer = Watchdog(None, SimpleNamespace(record = lambda **kw: records.append(kw)), clock = lambda: now[0])
         message = SimpleNamespace(kind = PROBE, message_id = 'seat')
-        async with timer.computing('seat', message, stage = None, durable = False, floor = floor,
-                                   source = lambda: None, expected_seconds = 0.):
+        async with timer.computing('seat', message, stage = None, floor = floor, fields = {}, expected_seconds = 0.):
             now[0] += floor - 1
             pending = asyncio.create_task(asyncio.to_thread(exchange, ws, DRAW))
             try:
                 assert await asyncio.to_thread(reading.wait, 2)
                 await asyncio.sleep(.15)
-                assert not exited
+                assert not records
             finally:
                 resume.set()
                 assert await pending == DISCARD
             now[0] += 1
             async with asyncio.timeout(2):
-                while not exited:
+                while not records:
                     await asyncio.sleep(.01)
-            assert exited == [WATCHDOG_EXIT]
+            assert [r['event'] for r in records] == ['watchdog']
             assert records[0]['compute_s'] == floor
 
     with listening(opponent) as port:

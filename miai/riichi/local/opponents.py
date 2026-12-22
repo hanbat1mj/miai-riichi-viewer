@@ -23,6 +23,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
+import sqlite3
 from threading import Lock
 from typing import Callable, ClassVar, Literal
 
@@ -45,6 +46,11 @@ class LocalBot:
 
     def fingerprint(self, revision: str) -> str:
         return hashlib.sha256(json.dumps([revision, self.model]).encode()).hexdigest()
+
+
+def remote_projection_bot(library, players: int) -> str:
+    """Project the remote player's legal moves with the local catalog for this table size."""
+    return library.bots(players)[0]
 
 
 @dataclass(frozen = True)
@@ -98,11 +104,15 @@ class Bindings:
             conn.execute('CREATE TABLE IF NOT EXISTS desktop_opponents (seat TEXT PRIMARY KEY, binding TEXT NOT NULL)')
 
     def assign(self, seat: str, opponent: LocalBot | Opponent) -> None:
-        value = json.dumps(asdict(opponent), sort_keys = True)
         with self.db.write_transaction() as conn:
-            conn.execute('INSERT OR IGNORE INTO desktop_opponents VALUES (?, ?)', (seat, value))
-            if conn.execute('SELECT binding FROM desktop_opponents WHERE seat=?', (seat,)).fetchone()[0] != value:
-                raise BotError('An accepted operation cannot change its engine.')
+            self.assign_in(conn, seat, opponent)
+
+    @staticmethod
+    def assign_in(conn: sqlite3.Connection, seat: str, opponent: LocalBot | Opponent) -> None:
+        value = json.dumps(asdict(opponent), sort_keys = True)
+        conn.execute('INSERT OR IGNORE INTO desktop_opponents VALUES (?, ?)', (seat, value))
+        if conn.execute('SELECT binding FROM desktop_opponents WHERE seat=?', (seat,)).fetchone()[0] != value:
+            raise BotError('An accepted operation cannot change its engine.')
 
     def read(self, seat: str) -> LocalBot | Opponent | None:
         with self.db.connection() as conn:
@@ -180,9 +190,9 @@ class DesktopTables(TableService):
 class TableOpponents:
     """Only internal table calls may reach user bots. The public Action client stays integrated."""
 
-    def __init__(self, integrated, bindings: Bindings, new_id: Callable[[], str], connections: Connections) -> None:
+    def __init__(self, integrated, bindings: Bindings, new_id: Callable[[], str], connections: Connections, library) -> None:
         self.integrated, self.bindings, self.new_id = integrated, bindings, new_id
-        self.connections = connections
+        self.connections, self.library = connections, library
         self.bots: dict[str, BotSeat] = {}
         self.lock = Lock()
         self.opening: Counter[str] = Counter()
@@ -195,9 +205,11 @@ class TableOpponents:
         # take this interval for abandonment, even with two deliveries of the same start.
         with self.lock:
             if seat_id not in self.bots:
-                owner = self.integrated.seats[events[0]['num_players']]
+                players = events[0]['num_players']
+                projection = remote_projection_bot(self.library, players)
+                owner = self.integrated.seats[players, projection]
                 session = BotSession(opponent.endpoint, opponent.profile, self.new_id, self.connections)
-                self.bots[seat_id] = BotSeat(owner, session)
+                self.bots[seat_id] = BotSeat(owner, session, projection)
             bot = self.bots[seat_id]
             self.opening[seat_id] += 1
         try:

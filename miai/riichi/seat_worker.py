@@ -18,13 +18,10 @@
 
 from __future__ import annotations
 
-import asyncio
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, ExitStack
 from dataclasses import asdict, dataclass
 import hashlib
-from pathlib import Path
 import time
-from typing import AsyncIterator
 
 from miai.riichi.action_examples import FIRST_DISCARD, sanma_opening
 from miai.riichi.model_packages import warmup_routes
@@ -33,10 +30,11 @@ from miai.server.seats.identity import seat_request_id
 from miai.server.seats.admission import CachePriority, SeatAdmission
 from miai.riichi.miai_seats import seat_budget
 from miai.server.seats.handler import CompiledSeatHandler, SeatErrors
-from miai.server.broker.client import BrokerClient
+from miai.server.broker.client import Transport
 from miai.server.broker.runtime import Runtime
-from miai.server.seats.turns import Decisions
+from miai.server.seats.turns import decision_worker
 from miai.server.broker.worker import Worker
+from miai.server.faults import Faults
 from miai.server.pin import read_pin
 
 
@@ -44,6 +42,10 @@ class SeatHandler(CompiledSeatHandler[SeatCall | TimedSeatCall]):
     call_type = SeatCall
     kind = Kind.SEAT
     fault_code = 'local_seat_failed'
+
+    @classmethod
+    def for_model(cls, model: SeatModel, faults: Faults) -> SeatHandler:
+        return cls(model.seats, admission = model.admission, errors = model.errors, faults = faults, clock = time.time)
 
     def decide(self, seats, call: SeatCall | TimedSeatCall, timelimit: float | None) -> dict:
         if call.op == 'start':
@@ -99,6 +101,15 @@ class VariantSeats:
     def __init__(self, seats: dict, storage) -> None:
         self.seats, self.storage = seats, storage
 
+    @classmethod
+    def by_origin(cls, models: dict, storage: dict, *, pin: str, seat_type: type) -> dict[str, VariantSeats]:
+        return {
+            origin: cls({
+                route: seat_type(model, storage = owner, identity = model.identity.at_pin(pin))
+                for route, model in models.items()
+            }, owner) for origin, owner in storage.items()
+        }
+
     def start(self, seat_id, request_id, events, **settings):
         players = events[0]['num_players']
         return self.seats[players, settings["bot"]].start(seat_id, request_id, events, **settings)
@@ -131,35 +142,19 @@ def assemble_seat_model(config: dict, models: dict, storage: dict, stack: ExitSt
     from miai.server.revision import ROOT
 
     pin = read_pin(ROOT / 'runtime.lock')
-    seats = {
-        origin: VariantSeats({
-            route: MikiriSeats(model, storage = owner, identity = model.identity.at_pin(pin))
-            for route, model in models.items()
-        }, owner) for origin, owner in storage.items()
-    }
+    seats = VariantSeats.by_origin(models, storage, pin = pin, seat_type = MikiriSeats)
     admission = SeatAdmission(storage, **seat_budget(config, models),
                               priority = CachePriority.RESERVED_SHARES, internal_reserve_seats = config['internal_reserve_seats'])
     errors = SeatErrors(StaleRequest, UnknownSeat, (SeatConflict, MahjongInputError))
     return SeatModel(seats, model_hashes(models), stack.pop_all(), errors, admission, warmup_routes(models))
 
 
-@asynccontextmanager
-async def seat_pool(runtime: Runtime, client: BrokerClient, worker_id: str, *, pool_name: str,
-                    model: SeatModel) -> AsyncIterator[Worker]:
+def seat_pool(runtime: Runtime, client: Transport, worker_id: str, *, pool_name: str,
+              model: SeatModel) -> AbstractAsyncContextManager[Worker]:
     from miai.riichi.artifact_contract import pool_identity
 
-    game = runtime.games['riichi']
-    pool = runtime.topology.pools[pool_name]
-    worker = None
-    seat_queue, = pool.queues
-    decisions = Decisions.open(Path(game.settings["database"]), client, seat_queue, table_queue = TABLE_QUEUE)
-    try:
-        handler = SeatHandler(model.seats, admission = model.admission, errors = model.errors, faults = game.faults, clock = time.time)
-        worker = Worker(client, pool_name, worker_id, jobs = None, faults = game.faults,
-            handlers = {queue: handler.handlers(decisions) for queue in pool.queues}, schemas = runtime.schemas,
-            warm_up = lambda: model.warm_up(worker_id), identity = pool_identity(model.hashes), state = dict(models = model.hashes))
-        yield worker
-    finally:
-        if worker is not None and worker.consumers.tasks:
-            await asyncio.gather(*worker.consumers.tasks, return_exceptions = True)
-        decisions.commands.db.close()
+    handler = SeatHandler.for_model(model, runtime.games["riichi"].faults)
+    return decision_worker(runtime, client, worker_id, game = "riichi", pool_name = pool_name,
+                           table_queue = TABLE_QUEUE, handlers = handler.handlers,
+                           warm_up = lambda: model.warm_up(worker_id), identity = pool_identity(model.hashes),
+                           state = dict(models = model.hashes))

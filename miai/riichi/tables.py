@@ -57,11 +57,10 @@ from miai.riichi.game_book import (
     ROOM_PLAYERS,
     NAME_LENGTH,
     STYLE_NAMES,
-    available_mb,
 )
 from miai.riichi.lateness import Histogram
 from miai.riichi.messages import REVIEW_MODES, SeatRestart
-from miai.riichi.miai_seats import MiaiSeats, admit_miai_seats, promised_table_seats
+from miai.riichi.miai_seats import MiaiSeats, promised_table_seats
 from miai.riichi.modes import Scoring, bot_for, finish_scoring
 from miai.riichi.review_requests import game_id
 from miai.riichi.seat_tasks import SeatTasks
@@ -69,6 +68,7 @@ from miai.server.seats.tasks import SeatUnknownError
 from miai.server.seats.turns import Submitted, playing
 from miai.riichi.seat_identity import ROOM_GAME, room_identity
 from miai.riichi.seat_turns import SeatTurn
+from miai.riichi.table_opening import TableCapacity, check_table_style, checked_open_name
 from miai.server.bot import BotIdentity
 from miai.server.broker.client import BrokerUnavailable
 from miai.server.broker.worker import STORAGE_ERRORS
@@ -145,7 +145,7 @@ T = TypeVar("T")
 
 
 class TableWorker:
-    """One rules thread; model decisions await AMQP on the event loop."""
+    """One rules thread. Model decisions resume through queued callbacks."""
 
     def __init__(self) -> None:
         self._executor = ThreadPoolExecutor(max_workers = 1, thread_name_prefix = "riichi-tables")
@@ -942,8 +942,7 @@ class TableService(ClockedTables):
         deal: Optional[Callable[[int], tuple[int, Shuffle]]] = None,
         code_generator: Optional[Callable[[], str]] = None,
     ) -> None:
-        if min_available_mb < 0:
-            raise ValueError("The memory floor is not negative.")
+        self.capacity = TableCapacity(min_available_mb, log)
         self.store = store
         self.bus = bus
         self.seat_tasks = seat_tasks
@@ -955,7 +954,6 @@ class TableService(ClockedTables):
         self.book = GameBook(self.directory / "games.log")
         self.logs = logs
         self.faults = faults
-        self.min_available_mb = min_available_mb
         self.worker = worker
         self.seats = seats
         self.pace = pace
@@ -963,7 +961,6 @@ class TableService(ClockedTables):
         self.code_generator = code_generator or random_room_code
         self.lateness = Histogram()
         self.created = 0
-        self.refused = 0
         self.sessions: dict[str, TableSession] = {}
         self._drive_again: set[str] = set()
         self._drives: dict[str, asyncio.Task[None]] = {}
@@ -976,15 +973,6 @@ class TableService(ClockedTables):
 
     def promised_seats(self) -> int:
         return promised_table_seats(self.store)
-
-    def short_of_memory(self) -> bool:
-        return bool(self.min_available_mb) and available_mb() < self.min_available_mb
-
-    def check_capacity(self) -> None:
-        if self.short_of_memory():
-            self.refused += 1
-            log.warning("A table was refused: less than %d MB of memory is available.", self.min_available_mb)
-            raise PlayerError("tables_full", "The server is short of memory for another table.")
 
     def opponent_label(self, style: str) -> str:
         return STYLE_NAMES[style]
@@ -1192,15 +1180,8 @@ class TableService(ClockedTables):
             existing = await asyncio.to_thread(self.store.get_by_creation_id, creation.id)
             if existing is not None:
                 return self._opened_answer(existing)
-        name = display_name.strip()[:NAME_LENGTH]
-        if not name:
-            raise ValueError("A player needs a name at the table.")
-        if length not in ("single", "east", "south"):
-            raise ValueError(f"Unknown game length {length!r}.")
-        modes = (*REVIEW_MODES[ROOM_PLAYERS[mode]], "custom")
-        if style not in modes:
-            raise ValueError(f"Miai plays {', '.join(modes)}, not {style!r}.")
-        self.check_capacity()
+        name = checked_open_name(mode, length, style, display_name)
+        self.capacity.check()
         rules = TABLES[ROOM_PLAYERS[mode]]
         (seat, shuffle), token, created = (self.deal or random_deal)(rules.players), secrets.token_urlsafe(16), time.time()
         styles: list[Optional[str]] = [None if s == seat else style for s in rules.seats]
@@ -1239,10 +1220,8 @@ class TableService(ClockedTables):
             existing = await asyncio.to_thread(self.store.get_by_creation_id, creation.id)
             if existing is not None:
                 return self._opened_answer(existing)
-        modes = (*REVIEW_MODES[len(names)], "custom")
-        if style not in modes:
-            raise ValueError(f"Miai plays {', '.join(modes)}, not {style!r}.")
-        self.check_capacity()
+        check_table_style(len(names), style)
+        self.capacity.check()
         _, shuffle = (self.deal or random_deal)(len(names))
         record, deal, made = await self.worker.run(lambda: drawn_branch(events, at, belief, shuffle))
         point = len(made.history)
@@ -1267,7 +1246,7 @@ class TableService(ClockedTables):
         )
 
     def _admit_table_seats(self, creation: TableCreation | None, code: str, seats: int, conn: sqlite3.Connection) -> None:
-        admit_miai_seats(conn, self.seats, "table", seats)
+        self.seats.admit_in(conn, "table", seats)
 
     async def _open_table(self, header: dict, shuffle: Shuffle, *, creation: TableCreation | None = None) -> dict:
         seats = len(header["styles"]) - 1
@@ -1510,11 +1489,6 @@ class TableService(ClockedTables):
         self.sessions.pop(code, None)
         self._commit_locks.pop(code, None)
 
-    async def stall(self, code: str, kind: str, error: Exception) -> None:
-        await self.discard(code)
-        self.stalls.note(code, kind, error, self._room_evidence)
-        await self._retry(code)
-
     def _remove_ended(self, room: RoomRow, line: dict | None, *, check_book: bool) -> bool:
         # The delivery lock and closed row fence this append. A crash before deletion leaves
         # the row for another sweep, which reconciles the log before appending.
@@ -1638,7 +1612,6 @@ __all__ = [
     "TableSession",
     "TableWorker",
     "WARM_STEPS",
-    "available_mb",
     "branch_point",
     "drawn_branch",
     "hand_end",

@@ -13,7 +13,7 @@
     "enabled": false
   },
   "scripts": {
-    "build": "npm run build --workspace riichi-web-frontend",
+    "build": "npm run build --workspace riichi-web-frontend && esbuild miai/riichi/local/failure.ts --bundle --platform=node --external:electron --loader:.woff2=dataurl --outfile=miai/riichi/local/dist/failure.cjs",
     "build:web": "npm run build:web --workspace riichi-web-frontend",
     "start": "electron ."
   },

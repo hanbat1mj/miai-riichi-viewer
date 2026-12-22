@@ -30,6 +30,7 @@ from typing import Iterator, TYPE_CHECKING
 import uvicorn
 
 if TYPE_CHECKING:
+    from miai.riichi.local.bot_connection import Connections
     from miai.server.lifecycle import GameServer
 
 
@@ -48,9 +49,16 @@ def bound_socket(owner: tuple[int, int], port: int) -> Iterator[socket.socket]:
 class DesktopServer(uvicorn.Server):
     """Announce readiness only after every worker is warm and the socket is listening."""
 
-    def __init__(self, config: uvicorn.Config, owner: tuple[int, int]) -> None:
+    def __init__(self, config: uvicorn.Config, owner: tuple[int, int], catalog_connections: Connections) -> None:
         super().__init__(config)
         self.owner = owner
+        self.catalog_connections = catalog_connections
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        # A pending HTTP request can be waiting for the bot catalog. Uvicorn
+        # drains these requests before lifespan teardown can stop the workers.
+        self.catalog_connections.stop()
+        await super().shutdown(sockets = sockets)
 
     def run(self, sockets: list[socket.socket] | None = None) -> None:
         # Chromium can reset a socket while navigating. On Windows the proactor can
@@ -98,8 +106,9 @@ def desktop_server(game: GameServer, owner: tuple[int, int], port: int) -> Deskt
 
     game.app.state.served_commit = running_commit()
     install_lifespan(game)
-    config = uvicorn.Config(served(game.app), host = '127.0.0.1', port = port, lifespan = 'on')
-    return DesktopServer(config, owner)
+    config = uvicorn.Config(served(game.app), host = '127.0.0.1', port = port, lifespan = 'on',
+                            access_log = False, log_level = 'warning')
+    return DesktopServer(config, owner, game.app.state.backend.engines.catalog_connections)
 
 
 def main() -> None:

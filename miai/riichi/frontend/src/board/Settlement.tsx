@@ -235,7 +235,7 @@ export function DrawPanel(props: PanelProps): JSX.Element {
   const reason = event.reason ?? 'exhaustive';
   const tenpai = reason === 'exhaustive' && event.tehais ? event.tehais.filter(hand => hand !== null).length : null;
   return (
-    <Frame kind="draw" title={t.drawReason(reason)} state={st} viewer={props.viewer} names={review.names} who={tenpai === null ? undefined : t.tenpaiCount(tenpai)} />
+    <Frame kind="draw" title={t.drawReason(reason)} state={st} viewer={props.viewer} names={review.names} who={tenpai === null ? undefined : t.tenpaiCount(tenpai, st.players)} />
   );
 }
 

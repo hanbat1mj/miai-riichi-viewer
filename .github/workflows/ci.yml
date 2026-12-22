@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nanomena/mikiri
-          ref: 05481ce19ef2c0ad3bc366204fa2584005a33796 # v2612
+          ref: 5437f90729039208f87f6202024e7c02d82fdf59 # v2613
           path: mikiri
           persist-credentials: false
 

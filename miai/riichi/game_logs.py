@@ -21,8 +21,7 @@ A game's log is its tenhou.net/6 log, named by ``review_requests.game_id`` (the 
 review of it takes) and served as its rounds a line each (``round_links``): the same game obtained twice is one log,
 written once. Whatever keeps a game titles it, as Tenhou's editor titles a log, in two lines: where it was played
 (``TABLE_TITLE``, ``SITE_TITLES``), then what finds it again (a table's game its address here, ``LOG_ADDRESS``; a
-site's game that site's id for it). A game read from a link is read from the record its site sent (a Mahjong Soul ``fetchGameRecord`` answer,
-a Tenhou mjlog), and that record is kept for good too, whether or not it reads as a game we play: ``game_sources`` in
+site's game that site's id for it). A host that fetches original records keeps them in its archive. ``game_sources`` in
 Riichi's database lists, by the site's own game id, the games whose record is kept, so a link read again is read from
 what is kept and the site is not asked again.
 
@@ -33,6 +32,7 @@ a bound SQL parameter or digested.
 
 from __future__ import annotations
 
+from collections import Counter
 import gzip
 import hashlib
 import json
@@ -40,18 +40,22 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from threading import Lock
 import time
 from typing import Callable
 from urllib.parse import quote
 
+from pydantic import TypeAdapter
+
 from miai.server.file_io import sync_directory
 from miai.riichi.review_store import file_lock
-from miai.riichi.review_requests import MAJSOUL, TENHOU, game_id
+from miai.riichi.review_requests import MAJSOUL, TENHOU, LogOrigins, game_id
+from miai.riichi.wire import ReadLink
 from miai.server.database import Database
 
+READ_LINK = TypeAdapter(ReadLink)
 LOG_ID = re.compile(r"[0-9a-f]{20}")
-# The sites whose games are read from links, with the kind of record each sends.
-RECORDS = {MAJSOUL: "bin", TENHOU: "mjlog"}
+RECORDS = {TENHOU: "mjlog"}
 VIEWER = "https://tenhou.net/6/#json="
 # A kept game's title names where it was played: a live table here, or the site a link's game was read from.
 TABLE_TITLE = "Miai Live Table"
@@ -106,6 +110,19 @@ class GameLogs:
         data = json.dumps(log, ensure_ascii = False, allow_nan = False, separators = (",", ":")).encode("utf-8")
         return id, write_once(self.directory / f"{id}.json", data)
 
+    def keep_link(self, answer: ReadLink, source: str, origins: LogOrigins) -> None:
+        """Keep the validated game before making its source available to review admission."""
+        self.put(answer["log"])
+        origins.note(answer["log"], source)
+
+    def keep_fetched_link(self, result: dict, source: str, origins: LogOrigins, *, read: Counter, lock: Lock) -> ReadLink:
+        """Count each completed read, including a new view of an already kept game."""
+        answer = READ_LINK.validate_python(result)
+        self.keep_link(answer, source, origins)
+        with lock:
+            read[source] += 1
+        return answer
+
     def read(self, id: str) -> bytes | None:
         """The log kept under ``id`` as it was written; None when no game has that id. ``id`` may come from a visitor:
         only a well-formed id names a file."""
@@ -119,17 +136,19 @@ class GameLogs:
 
 
 class GameSources:
-    """Sole owner of ``game_sources`` in Riichi's database: the Mahjong Soul and Tenhou games whose record, as the site
-    sent it, is kept (``records/<digest>.<kind>.gz`` beside the logs)."""
+    """Own the game_sources index and original records beside the logs."""
+
+    formats = RECORDS
 
     def __init__(self, database: Path, logs: GameLogs) -> None:
         self.database = Database(database)
         self.records = logs.directory / "records"
         self.records.mkdir(exist_ok = True)
         with self.database.connection() as connection:
-            connection.executescript(f"""
+            # Archive sites persist independently of which formats a host currently fetches.
+            connection.executescript("""
                 CREATE TABLE IF NOT EXISTS game_sources (
-                    site TEXT NOT NULL CHECK (site IN ({", ".join(f"'{site}'" for site in RECORDS)})),
+                    site TEXT NOT NULL CHECK (site IN ('majsoul', 'tenhou')),
                     game TEXT NOT NULL,
                     kept_at REAL NOT NULL,
                     PRIMARY KEY (site, game)
@@ -141,7 +160,7 @@ class GameSources:
 
     def record_path(self, site: str, game: str) -> Path:
         digest = hashlib.sha256(f"{site}\0{game}".encode("utf-8")).hexdigest()[:40]
-        return self.records / f"{digest}.{RECORDS[site]}.gz"
+        return self.records / f"{digest}.{self.formats[site]}.gz"
 
     def record(self, site: str, game: str) -> bytes | None:
         """The record a site sent for its game, if it was read before."""
@@ -172,13 +191,6 @@ class GameSources:
         with self.database.write_transaction() as connection:
             connection.execute("INSERT OR IGNORE INTO game_sources (site, game, kept_at) VALUES (?, ?, ?)", (site, game, now))
 
-    def kept_since(self, site: str, since: float) -> int:
-        """How many of a site's games were first read at ``since`` or later."""
 
-        with self.database.connection() as connection:
-            return int(connection.execute("SELECT count(*) FROM game_sources WHERE site = ? AND kept_at >= ?",
-                                          (site, since)).fetchone()[0])
-
-
-__all__ = ["GameLogs", "GameSources", "LOG_ADDRESS", "LOG_ID", "RECORDS", "SITE_TITLES", "TABLE_TITLE", "VIEWER", "round_links",
+__all__ = ["GameLogs", "GameSources", "READ_LINK", "LOG_ADDRESS", "LOG_ID", "RECORDS", "SITE_TITLES", "TABLE_TITLE", "VIEWER", "round_links",
            "write_once"]

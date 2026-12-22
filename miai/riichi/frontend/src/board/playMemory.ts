@@ -18,7 +18,6 @@
  * and the last table whose final standings it has shown. A browser that keeps nothing (private mode, storage
  * off) forgets them, and every page works without. */
 
-import type { DispatchRequest } from '../generated/contract.js';
 import { modeAcross, modesFor } from '../review/review.js';
 import type { Players, ReviewMode } from '../review/review.js';
 /** A table's length: a single hand (East 1 of a hanchan, the game over at its end), East only, or a hanchan. */
@@ -40,13 +39,6 @@ export const DEFAULT_SETTINGS: PlaySettings = { players: 4, length: 'east', styl
 // Apart from the seats' tokens, which `liveSessions` keeps under riichi:<code>.
 const SETTINGS = 'riichi-play:settings';
 const FINAL = 'riichi-play:final';
-const DISPATCH = 'riichi-play:dispatch';
-
-/** A dispatch to a Tenhou private room the server accepted, and the room it was asked into. */
-export interface KeptDispatch {
-  id: string;
-  request: DispatchRequest;
-}
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -58,10 +50,6 @@ export interface PlayMemory {
   keepFinalShown(code: string): void;
   /** The table is gone from the server: nothing of it is kept. */
   forget(code: string): void;
-  /** The dispatch still to be followed: kept from its acceptance until its end has been shown, so a page opened
-   *  again goes on reading its progress. */
-  dispatch(): KeptDispatch | null;
-  keepDispatch(dispatch: KeptDispatch | null): void;
 }
 
 export function createPlayMemory(storage: () => Storage): PlayMemory {
@@ -104,16 +92,6 @@ export function createPlayMemory(storage: () => Storage): PlayMemory {
     forget(code: string): void {
       if (read(FINAL) === code) write(FINAL, null);
     },
-    dispatch(): KeptDispatch | null {
-      try {
-        const kept = JSON.parse(read(DISPATCH) ?? 'null') as Partial<KeptDispatch> | null;
-        return kept !== null && typeof kept === 'object' && typeof kept.id === 'string' && kept.request
-          ? { id: kept.id, request: kept.request } : null;
-      } catch {
-        return null;
-      }
-    },
-    keepDispatch: dispatch => write(DISPATCH, dispatch === null ? null : JSON.stringify(dispatch)),
   };
 }
 

@@ -30,9 +30,10 @@ from miai.riichi.local.bots import BotSession
 class BotCodec(MikiriCodec):
     """Riichi runtime owns the snapshot and duplicate receipts. Only projection runs locally."""
 
-    def __init__(self, owner, session: BotSession) -> None:
+    def __init__(self, owner, session: BotSession, projection: str) -> None:
         super().__init__(owner.model, owner.identity)
         self.bot = session
+        self.projection = projection
 
     def accept(self, state, events):
         legal, _ = super().accept(state, events)
@@ -42,7 +43,7 @@ class BotCodec(MikiriCodec):
     def prepare(self, state) -> tuple[list[dict], list[dict] | None]:
         settings = state.settings
         projector = self.model.library.new_projector(players = self.model.players, seat = settings['seat'],
-            east_only = settings['east'], bot = self.model.library.bots(self.model.players)[0])
+            east_only = settings['east'], bot = self.projection)
         try:
             projector.apply(state.opening)
             start = 0
@@ -70,7 +71,7 @@ class BotCodec(MikiriCodec):
 
 
 class BotSeat(MikiriSeatService):
-    def __init__(self, owner, session: BotSession) -> None:
+    def __init__(self, owner, session: BotSession, projection: str) -> None:
         self.storage = owner.storage
-        self.codec = BotCodec(owner, session)
+        self.codec = BotCodec(owner, session, projection)
         self.service = SeatService(self.codec, storage = self.storage)

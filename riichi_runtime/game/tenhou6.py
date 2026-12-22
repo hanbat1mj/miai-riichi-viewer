@@ -26,26 +26,15 @@ from collections import Counter, deque
 from collections.abc import Iterator
 import copy
 from dataclasses import dataclass
-import re
 
 from .recording import UnjudgedSpan
 from .table_rules import TABLES, YONMA, TableRules, tenhou_deal, tenhou_table
 from .mjai_tiles import call_action, tile_id, tile_type
+from .tenhou_fields import (DRAWS, KAN_PLACEHOLDER, NAMES, SLOTS, TSUMOGIRI, WIN, TenhouLogError, UnsupportedTenhouLog,
+                            dealer_draw, draw_payments, meld, name_for, names_for, playing_fields, validate_play,
+                            win_details, winners_for)
 from riichi_runtime.rules.errors import MahjongInputError
 
-# Tenhou numbers winds and meld directions on four wire slots even with North vacant.
-SLOTS = 4
-TSUMOGIRI = 60
-# A daiminkan's discard slot: it discards after its replacement draw. Tenhou leaves it out when that draw wins (a
-# rinshan tsumo): the hand ends with no discard to stand for.
-KAN_PLACEHOLDER = 0
-WIN = "和了"
-_NAMES = {**{10 * suit + number: f"{number}{'mps'[suit - 1]}" for suit in (1, 2, 3) for number in range(1, 10)},
-          **{40 + index: name for index, name in enumerate("ESWNPFC", 1)},
-          51: "5mr", 52: "5pr", 53: "5sr"}
-_DRAWS = {"流局": "exhaustive", "全員聴牌": "exhaustive", "全員不聴": "exhaustive", "流し満貫": "nagashi",
-          "九種九牌": "kyuushu", "四風連打": "four_winds", "四家立直": "four_riichis", "三家和了": "three_rons",
-          "四槓散了": "four_kans", "四開槓": "four_kans"}
 # A call's letter stands where the called tile lies in the meld, which says whom it came from
 # (seats after the caller: 3 is the left seat, 2 across, 1 the right).
 _SOURCE = {"c": {0: 3}, "p": {0: 3, 1: 2, 2: 1}, "m": {0: 3, 1: 2, 3: 1}}
@@ -53,107 +42,6 @@ _CALLS = {"c": "chi", "p": "pon", "m": "daiminkan"}
 # Which call a table gives a discard several seats could take: a pon or a daiminkan before a chi.
 _PRIORITY = {"m": 0, "p": 0, "c": 1}
 _MAX_HAND_READINGS = 64
-# A win's stated point line: its value (fu and han, han alone, or a limit's name, 切り上げ満貫 being the mangan some
-# clients round 30 fu 4 han and 60 fu 3 han up to), then the payment, one figure or the two a non-dealer's tsumo pays
-# (`a-b`, or `a/b` in Tenhou's English client), then Tenhou's 点, 点∀ where every other seat pays the figure, or the English
-# client's ` ALL`; the English client omits 点. A line may also state the payment alone, with its 点, as converted logs
-# do. Result annotations can contain the point line and a separate han total.
-_PAYMENT = r"(?P<first>[0-9]+)(?:[-/](?P<second>[0-9]+))?"
-_VALUED_LINE = re.compile(
-    r"(?:(?:(?P<fu>[0-9]+)符)?(?P<han>[0-9]+)[飜翻]"
-    r"|(?P<limit>満貫|跳満|倍満|三倍満|数え役満|切り上げ満貫|役満|ダブル役満|トリプル役満|[0-9]+倍役満))"
-    rf"{_PAYMENT}(?P<mark>点∀?| ALL)?")
-_PAYMENT_LINE = re.compile(rf"{_PAYMENT}(?P<mark>点∀?)")
-_HAN_TOTAL = re.compile(r"[0-9]+[飜翻]")
-
-
-def point_line(text: str) -> dict | None:
-    """A win's stated point line read into its parts, or None for text it cannot read: such a line stays the record's
-    text, unread, and refuses nothing.
-
-    ``fu`` and ``han`` are the stated numbers (``fu`` None where the line states han alone; both None for a limit or a
-    bare payment), ``limit`` the stated limit's name, ``payment`` the figure each payer pays, or the two a non-dealer's
-    tsumo takes, lowest first, and ``all`` whether every other seat pays the one figure. Statements from the record,
-    never a re-scoring of the hand.
-    """
-
-    valued = _VALUED_LINE.fullmatch(text)
-    line = valued if valued is not None else _PAYMENT_LINE.fullmatch(text)
-    if line is None:
-        return None
-    figures = [int(line["first"])] if line["second"] is None else sorted((int(line["first"]), int(line["second"])))
-    value = dict(fu = None, han = None, limit = None) if valued is None else dict(
-        fu = None if valued["fu"] is None else int(valued["fu"]), han = None if valued["han"] is None else int(valued["han"]),
-        limit = valued["limit"])
-    return dict(value, payment = figures, all = line["mark"] in ("点∀", " ALL"))
-
-
-class TenhouLogError(ValueError):
-    """The log is not a tenhou.net/6 game this reader can replay."""
-
-
-class UnsupportedTenhouLog(TenhouLogError):
-    """A supported log format describing a game outside supported Riichi rules."""
-
-
-def _validate_play(entry: object, rules: TableRules) -> None:
-    """Validate foreign field shapes before either interpretation uses them."""
-
-    if not isinstance(entry, list) or len(entry) != 5 + 3 * rules.players:
-        raise TenhouLogError("Invalid hand field count.")
-    if not isinstance(entry[0], list) or len(entry[0]) != 3 or type(entry[0][0]) is not int:
-        raise TenhouLogError("A hand needs its round and dealer.")
-    if any(not isinstance(entry[index], list) for index in range(1, len(entry) - 1) if index != 3):
-        raise TenhouLogError("Scores, indicators, deals, draws and discards must be lists.")
-    for index in (2, *range(4, len(entry) - 1, 3)):
-        _names(entry[index])
-    for seat in rules.seats:
-        for move in [*entry[5 + 3 * seat], *entry[6 + 3 * seat]]:
-            if type(move) is int:
-                if move not in (TSUMOGIRI, KAN_PLACEHOLDER):
-                    _name(move)
-            elif isinstance(move, str):
-                letter, _, tiles = _meld(move)
-                if letter == "r" and tiles == [TSUMOGIRI]:
-                    continue
-                _names(tiles)
-            else:
-                raise TenhouLogError(f"Not a recorded draw or action: {move!r}.")
-
-
-def win_details(details: list) -> dict:
-    """A Tenhou win's stated details, shared by the reader and stored-review migration.
-
-    ``yaku`` is an ordered list of ``[name, han]`` (``None`` for yakuman),
-    ``points`` is the exact fu/han or limit and payment text, kept as the
-    record states it whether or not ``point_line`` can read it, and ``pao`` is
-    the liable seat or ``None`` when the entry names the winner itself. These
-    are statements from the record, never a re-scoring of the hand.
-    """
-
-    if (len(details) < 4 or type(details[2]) is not int or not 0 <= details[2] < SLOTS
-            or not isinstance(details[3], str)):
-        raise TenhouLogError("A win needs a liability seat and point text.")
-    yaku, points = [], details[3]
-    for text in details[4:]:
-        if not isinstance(text, str):
-            raise TenhouLogError(f"Not a stated yaku: {text!r}.")
-        if point_line(text) is not None:
-            if points:
-                raise TenhouLogError("A win states more than one point line.")
-            points = text
-            continue
-        if _HAN_TOTAL.fullmatch(text):
-            continue
-        if not text.endswith(")"):
-            raise TenhouLogError(f"Not a stated yaku: {text!r}.")
-        name, separator, value = text[:-1].rpartition("(")
-        if not name or not separator or (value != "役満" and not (value.endswith(("飜", "翻")) and value[:-1].isdecimal())):
-            raise TenhouLogError(f"Not a stated yaku: {text!r}.")
-        yaku.append([name, None if value == "役満" else int(value[:-1])])
-    if not points:
-        raise TenhouLogError("A win needs stated point text.")
-    return dict(yaku = yaku, points = points, pao = None if details[2] == details[0] else details[2])
 
 
 @dataclass(frozen = True)
@@ -177,37 +65,10 @@ def final_scores(scores: list[int], kyotaku: int) -> list[int]:
     return final
 
 
-def _name(code: object) -> str:
-    if type(code) is not int or code not in _NAMES:
-        raise TenhouLogError(f"Not a tile: {code!r}.")
-    return _NAMES[code]
-
-
-def _names(codes) -> list[str]:
-    return [_name(code) for code in codes]
-
-
 def _kind(code: int) -> int:
     """The tile's kind, a red five's that of its plain five."""
 
     return 10 * (code - 50) + 5 if code > 50 else code
-
-
-def _meld(text: str) -> tuple[str, int, list[int]]:
-    """A call, kan or riichi string: its letter, how many tiles precede the letter, and the tiles, the marked one first."""
-
-    letters = [index for index, char in enumerate(text) if char.isalpha()]
-    if len(letters) != 1 or letters[0] % 2:
-        raise TenhouLogError(f"Not a meld: {text!r}.")
-    at = letters[0]
-    digits = text[:at] + text[at + 1:]
-    if not digits.isascii() or not digits.isdigit() or len(digits) % 2:
-        raise TenhouLogError(f"Not a meld: {text!r}.")
-    tiles = [int(digits[index:index + 2]) for index in range(0, len(digits), 2)]
-    position = at // 2
-    if position >= len(tiles):
-        raise TenhouLogError(f"Not a meld: {text!r}.")
-    return text[at], position, [tiles.pop(position)] + tiles
 
 
 class _Hand:
@@ -215,22 +76,13 @@ class _Hand:
 
     def __init__(self, entry: list, picks: tuple[int, ...], rule: dict, rules: TableRules):
         self.rules = rules
-        _validate_play(entry, rules)
+        validate_play(entry, rules)
         self.picks = picks
         self.immediate = bool(rule.get("ming_dora_immediately_open", False))
         self.choices: list[tuple[int, int]] = []  # at each discard several seats could take: the reading played, of how many
         (self.round, self.honba, self.kyotaku), scores, self.doras, self.uras = entry[:4]
-        if (any(type(counter) is not int for counter in (self.round, self.honba, self.kyotaku))
-                or any(type(score) is not int for score in scores)):
-            raise TenhouLogError("Round counters and opening scores must be integers.")
         self.scores = list(scores)
-        if not 0 <= self.round < 16 or self.round % SLOTS not in rules.seats or len(self.scores) != self.rules.players:
-            raise TenhouLogError("Invalid round or scores.")
         self.dealt = [list(entry[4 + 3 * seat]) for seat in self.rules.seats]
-        for seat, hand in enumerate(self.dealt):
-            if len(hand) != 13:
-                raise TenhouLogError(f"Seat {seat} is dealt {len(hand)} tiles.")
-            _names(hand)
         self.hands = [Counter(hand) for hand in self.dealt]
         self.takes = [deque(entry[5 + 3 * seat]) for seat in self.rules.seats]
         self.moves = [deque(entry[6 + 3 * seat]) for seat in self.rules.seats]
@@ -269,7 +121,7 @@ class _Hand:
                 draw = True
                 continue
             if isinstance(move, str):
-                letter, _, tiles = _meld(move)
+                letter, _, tiles = meld(move)
                 if letter != "r" or len(tiles) != 1:
                     raise TenhouLogError(f"Not a discard: {move!r}.")
                 self.events.append(dict(type = "reach", actor = actor))
@@ -292,20 +144,20 @@ class _Hand:
         return self.events
 
     def _record_kan(self, actor: int, move: str) -> None:
-        letter, _, tiles = _meld(move)
+        letter, _, tiles = meld(move)
         if len(tiles) != 4 or len({_kind(code) for code in tiles}) != 1:
             raise TenhouLogError(f"Not a kan: {move!r}.")
         kind = _kind(tiles[0])
         if letter == "a":
             self._take(actor, tiles)
-            event = dict(type = "ankan", actor = actor, consumed = _names(tiles))
+            event = dict(type = "ankan", actor = actor, consumed = names_for(tiles))
         elif letter == "k" and kind in self.pons[actor]:
             pon = self.pons[actor].pop(kind)
             added = list((Counter(tiles) - Counter(pon)).elements())
             if len(added) != 1:
-                raise TenhouLogError(f"The kan {move!r} does not extend the pon {_names(pon)}.")
+                raise TenhouLogError(f"The kan {move!r} does not extend the pon {names_for(pon)}.")
             self._take(actor, added)
-            event = dict(type = "kakan", actor = actor, pai = _name(added[0]), consumed = _names(pon))
+            event = dict(type = "kakan", actor = actor, pai = name_for(added[0]), consumed = names_for(pon))
         else:
             raise TenhouLogError(f"Seat {actor} adds to a pon it does not have: {move!r}.")
         self.events.append(event)
@@ -321,8 +173,8 @@ class _Hand:
         self.events = [dict(
             type = "start_kyoku", bakaze = "ESWN"[self.round // SLOTS], kyoku = self.round % SLOTS + 1,
             honba = self.honba, kyotaku = self.kyotaku, oya = self.dealer,
-            dora_marker = _name(self.doras[0]) if self.doras else "?",
-            scores = list(self.scores), tehais = [_names(hand) for hand in self.dealt])]
+            dora_marker = name_for(self.doras[0]) if self.doras else "?",
+            scores = list(self.scores), tehais = [names_for(hand) for hand in self.dealt])]
         declaring = None
         for at, event in enumerate(raw):
             kind, actor = event["type"], event["actor"]
@@ -378,14 +230,14 @@ class _Hand:
         code = self.takes[actor].popleft()
         if type(code) is not int:
             raise TenhouLogError(f"Seat {actor} calls {code!r} where it draws.")
-        self.events.append(dict(type = "tsumo", actor = actor, pai = _name(code)))
+        self.events.append(dict(type = "tsumo", actor = actor, pai = name_for(code)))
         self.hands[actor][code] += 1
         self.drawn[actor] = code
 
     def _take(self, seat: int, codes: list[int]) -> None:
         for code in codes:
             if self.hands[seat][code] <= 0:
-                raise TenhouLogError(f"Seat {seat} plays {_name(code)}, which it does not hold.")
+                raise TenhouLogError(f"Seat {seat} plays {name_for(code)}, which it does not hold.")
             self.hands[seat][code] -= 1
 
     def _discard(self, actor: int, move: object) -> int:
@@ -399,12 +251,12 @@ class _Hand:
             raise TenhouLogError(f"Not a discard: {move!r}.")
         drawn = move == TSUMOGIRI or (tile == self.drawn[actor] and self.hands[actor][tile] == 1)
         self._take(actor, [tile])
-        self.events.append(dict(type = "dahai", actor = actor, pai = _name(tile), tsumogiri = drawn))
+        self.events.append(dict(type = "dahai", actor = actor, pai = name_for(tile), tsumogiri = drawn))
         self.drawn[actor] = None
         return tile
 
     def _turn_dora(self) -> None:
-        marker = _name(self.doras[self.turned]) if self.turned < len(self.doras) else "?"
+        marker = name_for(self.doras[self.turned]) if self.turned < len(self.doras) else "?"
         self.events.append(dict(type = "dora", dora_marker = marker))
         self.turned += 1
         self.kan_dora_due = False
@@ -418,7 +270,7 @@ class _Hand:
         for seat in self.rules.seats:
             if seat == actor or not self.takes[seat] or not isinstance(self.takes[seat][0], str):
                 continue
-            letter, position, tiles = _meld(self.takes[seat][0])
+            letter, position, tiles = meld(self.takes[seat][0])
             if letter in _SOURCE and (seat + _SOURCE[letter].get(position, 0)) % SLOTS == actor and tiles[0] == tile \
                     and position in _SOURCE[letter]:
                 callers.append((_PRIORITY[letter], seat))
@@ -431,17 +283,17 @@ class _Hand:
         return options[pick]
 
     def _call(self, caller: int, source: int, tile: int) -> bool:
-        letter, _, tiles = _meld(self.takes[caller].popleft())
+        letter, _, tiles = meld(self.takes[caller].popleft())
         consumed = tiles[1:]
         if len(consumed) != (3 if letter == "m" else 2):
             raise TenhouLogError(f"Seat {caller} cannot legally call {tiles}.")
         try:
-            call_action(_CALLS[letter], tile_id(_name(tile)), [tile_id(_name(code)) for code in consumed])
+            call_action(_CALLS[letter], tile_id(name_for(tile)), [tile_id(name_for(code)) for code in consumed])
         except MahjongInputError as error:
             raise TenhouLogError(str(error)) from None
         self._take(caller, consumed)
-        self.events.append(dict(type = _CALLS[letter], actor = caller, target = source, pai = _name(tile),
-                                consumed = _names(consumed)))
+        self.events.append(dict(type = _CALLS[letter], actor = caller, target = source, pai = name_for(tile),
+                                consumed = names_for(consumed)))
         self.drawn[caller] = None
         if letter == "p":
             self.pons[caller][_kind(tile)] = tiles
@@ -456,21 +308,10 @@ class _Hand:
     # ----- the end of the hand -----
 
     def _winners(self) -> list[tuple[int, int, list[int] | None]]:
-        result = self.result
-        if not isinstance(result, list) or not result or result[0] != WIN:
-            return []
-        if len(result) < 3 or len(result) % 2 == 0:
+        winners = winners_for(self.result, self.rules)
+        if winners is None:
             self.ending_unreadable = True
             return []
-        winners = []
-        for deltas, details in zip(result[1::2], result[2::2]):
-            if (not isinstance(details, list) or len(details) < 2
-                    or any(type(seat) is not int or not 0 <= seat < self.rules.players for seat in details[:2])):
-                self.ending_unreadable = True
-                return []
-            delta = deltas if (isinstance(deltas, list) and len(deltas) == self.rules.players
-                              and all(type(value) is int for value in deltas)) else None
-            winners.append((details[0], details[1], delta))
         return winners
 
     def _robbed(self, actor: int) -> bool:
@@ -487,7 +328,7 @@ class _Hand:
         elif winners:
             self.result_missing = self.ending_unreadable = True
         elif (isinstance(self.result, list) and self.result and isinstance(self.result[0], str)
-              and _DRAWS.get(self.result[0]) == "kyuushu"):
+              and DRAWS.get(self.result[0]) == "kyuushu"):
             self._settle_draw("kyuushu", actor)
         else:
             self.result_missing = True
@@ -501,7 +342,7 @@ class _Hand:
             except TenhouLogError:
                 metadata.append(None)
         try:
-            uras = _names(self.uras)
+            uras = names_for(self.uras)
         except (TenhouLogError, TypeError):
             uras = None
         payments_known = all(delta is not None for _, _, delta in winners)
@@ -516,12 +357,12 @@ class _Hand:
         for (winner, target, delta), details in zip(winners, metadata, strict = True):
             event = dict(type = "hora", actor = winner, target = target)
             if tile is not None:
-                event["pai"] = _name(tile)
+                event["pai"] = name_for(tile)
                 hand = Counter(self.hands[winner])
                 if winner == target:
                     hand[tile] -= 1
                 if all(count >= 0 for count in hand.values()):
-                    event["tehai"] = _names(sorted(hand.elements()))
+                    event["tehai"] = names_for(sorted(hand.elements()))
             else:
                 event["pai"] = "?"
                 self.result_missing = True
@@ -541,7 +382,7 @@ class _Hand:
         if not isinstance(self.result, list) or not self.result or not isinstance(self.result[0], str):
             self.result_missing = True
             return
-        reason = _DRAWS.get(self.result[0])
+        reason = DRAWS.get(self.result[0])
         if reason is None or reason == "kyuushu":
             self.result_missing = True
             return
@@ -570,21 +411,15 @@ class _Hand:
         return None
 
     def _settle_draw(self, reason: str, actor: int) -> None:
-        result = self.result
-        delta = result[1] if len(result) > 1 else None
-        if len(result) == 1 and (result[0] in ("全員聴牌", "全員不聴") or reason in (
-                "four_winds", "four_kans", "four_riichis", "three_rons", "kyuushu")):
-            # These result heads state both zero payment and which hands are shown.
-            delta = [0] * self.rules.players
-        complete = (isinstance(delta, list) and len(delta) == self.rules.players and all(type(value) is int for value in delta))
+        delta = draw_payments(self.result, reason, self.rules)
         event = dict(type = "ryukyoku", reason = reason)
-        if complete:
+        if delta is not None:
             self.result_scores_known = True
             self.scores = [score + change for score, change in zip(self.scores, delta, strict = True)]
             event.update(deltas = list(delta), scores = list(self.scores))
             shown = self._shown(reason, actor, delta)
             if shown is not None:
-                event["tehais"] = [_names(sorted(self.hands[seat].elements())) if seen else None
+                event["tehais"] = [names_for(sorted(self.hands[seat].elements())) if seen else None
                                    for seat, seen in enumerate(shown)]
         else:
             self.result_missing = True
@@ -593,7 +428,7 @@ class _Hand:
 
 # ----- writing a game -----
 
-_CODES = {name: code for code, name in _NAMES.items()}
+_CODES = {name: code for code, name in NAMES.items()}
 _HEADS = {"nagashi": "流し満貫", "kyuushu": "九種九牌", "four_winds": "四風連打", "four_riichis": "四家立直",
           "three_rons": "三家和了", "four_kans": "四槓散了"}
 # Where a call's letter stands, by the seat the tile came from (seats after the caller): the inverse of _SOURCE.
@@ -819,28 +654,6 @@ def _format_note(kind: str, hand_index: int | None, sentence: str, **fields) -> 
     return dict(kind = kind, hand_index = hand_index, sentence = sentence, **fields)
 
 
-def _playing_fields(entry: list, rules: TableRules) -> list:
-    """Remove the wire padding from a hand without changing the source log."""
-    if not isinstance(entry, list) or len(entry) not in (5 + 3 * rules.players, 17):
-        raise TenhouLogError("Invalid hand field count.")
-    body = entry[:-1]
-    if body[13:] == [[], [], []] and rules.players < SLOTS:
-        body = body[:13]
-
-    def ledger(values):
-        if isinstance(values, list) and len(values) == SLOTS and not any(values[rules.players:]):
-            return values[:rules.players]
-        return values
-
-    body[1] = ledger(body[1])
-    result = entry[-1]
-    if isinstance(result, list) and result:
-        result = result.copy()
-        for index in range(1, len(result), 2):
-            result[index] = ledger(result[index])
-    return [*body, result]
-
-
 def _format_log(log: dict) -> tuple[dict, list[dict], TableRules]:
     """Normalize only representation; retain results and each hand's incoming ledger."""
     if not isinstance(log, dict) or not isinstance(log.get("log"), list) or not log["log"]:
@@ -888,16 +701,10 @@ def _format_log(log: dict) -> tuple[dict, list[dict], TableRules]:
             continue
         if len(entry) in (fields, 16):
             entry.append(None)
-        if (isinstance(entry[0], list) and len(entry[0]) == 3 and type(entry[0][0]) is int
-                and 0 <= entry[0][0] < 16):
-            dealer = entry[0][0] % SLOTS
-            if dealer not in rules.seats:
-                continue
-            hand, takes = entry[4 + 3 * dealer], entry[5 + 3 * dealer]
-            if isinstance(hand, list) and len(hand) == 14 and isinstance(takes, list):
-                takes.insert(0, hand.pop())
-                notes.append(_format_note("deal_14", index, "The recorded dealer tile fourteen is the first draw.",
-                                          seat = dealer, event_index = 1))
+        dealer = dealer_draw(entry, rules)
+        if dealer is not None:
+            notes.append(_format_note("deal_14", index, "The recorded dealer tile fourteen is the first draw.",
+                                      seat = dealer, event_index = 1))
     return canonical, notes, rules
 
 
@@ -914,8 +721,8 @@ def _validate_physical_tiles(hand: _Hand, rule: dict) -> None:
         suit = code - 50 if code >= 51 else code // 10
         red = bool(rule.get("aka", 0) or rule.get(f"aka{50 + suit}", 0))
         limit = (1 if red else 0) if code >= 51 else (3 if red else 4) if code in (15, 25, 35) else 4
-        if tile_type(tile_id(_name(code))) not in hand.rules.tile_types or count > limit:
-            raise TenhouLogError(f"Too many physical copies of {_name(code)}.")
+        if tile_type(tile_id(name_for(code))) not in hand.rules.tile_types or count > limit:
+            raise TenhouLogError(f"Too many physical copies of {name_for(code)}.")
 
 
 def _view_key(value):
@@ -1023,7 +830,7 @@ class _LogReader:
         for index, entry in enumerate(self.log["log"]):
             offset = len(events)
             try:
-                entry = _playing_fields(entry, self.rules)
+                entry = playing_fields(entry, self.rules)
                 hand, played, ambiguity = self._read_hand(entry)
             except TenhouLogError as error:
                 issues.append(UnjudgedSpan(offset, offset, "hand_not_rebuilt", str(error), index))

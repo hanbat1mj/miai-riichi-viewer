@@ -21,16 +21,14 @@
  *  page's way through the game, the editor's palette and round). */
 
 import React from 'react';
-import { useStrings } from '@miai/ui';
 import { AnalysisPanel, AnalysisZoom, useAnalysisVisibility, useOddsVisibility } from './AnalysisPanel';
-import type { AnalysisSide, ZoomGroup } from './AnalysisPanel';
+import type { AnalysisArea, AnalysisSide, ZoomGroup } from './AnalysisPanel';
 import { attackRows, defenceColumns, defenceRows } from './analysis';
 import { openingSeat } from '../board/replay';
 import { Board } from '../board/Board';
 import type { BoardProps } from '../board/Board';
 import { DecisionCard } from './DecisionCard';
 import type { ReviewHover } from '../board/handInteraction';
-import { strings } from '../i18n';
 import type { DecisionAt } from './reviewStep';
 
 /** What a page holds while it shows a decision: the pointer on a move, the panel zoomed, the riichi looked into by its
@@ -48,9 +46,29 @@ export function useDecisionView(initial: { analysis?: boolean; odds?: boolean; d
   }, []);
   const [declaring, setDeclaring] = React.useState(initial.declaring ?? false);
   const [shown, changeShown] = useAnalysisVisibility(initial.analysis);
+  const [peeking, setPeeking] = React.useState<AnalysisArea | 'hands' | null>(null);
+  // During a peek the hovered move stays in that region, even when other panels are enabled.
+  const hoverFor = (area: AnalysisArea | 'hands') => peeking === null || peeking === area ? hover : null;
+  React.useEffect(() => {
+    if (peeking === null) return;
+    const release = () => {
+      setPeeking(null);
+      if (peeking !== 'hands') { setHover(null); setPointed(null); }
+    };
+    const up = (e: MouseEvent) => { if (e.button === 2) release(); };
+    window.addEventListener('mouseup', up);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('mouseup', up);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', release);
+    };
+  }, [peeking]);
   const [odds, changeOdds] = useOddsVisibility(initial.odds);
   const leave = () => { setHover(null); setPointed(null); setDeclaring(false); };
-  return { hover, setHover, pointed, setPointed, zooms, setZoom, declaring, setDeclaring, shown, changeShown, odds, changeOdds, leave };
+  return { hover, hoverFor, setHover, pointed, setPointed, zooms, setZoom, declaring, setDeclaring,
+    shown, changeShown, peeking, setPeeking, odds, changeOdds, leave };
 }
 export type DecisionView = ReturnType<typeof useDecisionView>;
 
@@ -59,8 +77,9 @@ export function DefencePanel(props: { at: DecisionAt; ui: DecisionView; count: n
   const { at, ui } = props;
   const columns = React.useMemo(() => defenceColumns(openingSeat(at.state, at.review.seat), at.state.players), [at]);
   const rows = React.useMemo(() => defenceRows(at.tiles, at.decision, props.count, columns), [at, props.count, columns]);
-  return <AnalysisPanel side="defence" count={props.count} rows={rows} shown={ui.shown.defence} seated={columns.map(c => c !== null)}
-    onShown={on => ui.changeShown('defence', on)} hover={ui.hover} onHover={ui.setHover} onPoint={pointed => ui.setPointed(pointed && { side: 'defence', ...pointed })}
+  return <AnalysisPanel side="defence" count={props.count} rows={rows} enabled={ui.shown.defence} peeking={ui.peeking === 'defence'} seated={columns.map(c => c !== null)}
+    onShown={on => ui.changeShown('defence', on)} hover={ui.hoverFor('defence')} onHover={ui.setHover}
+    onPoint={pointed => ui.setPointed(pointed && { side: 'defence', ...pointed })}
     pointed={ui.pointed} onZoom={ui.setZoom.defence} />;
 }
 
@@ -70,8 +89,9 @@ const ALL_SEATED = [true, true, true];
 export function AttackPanel(props: { at: DecisionAt; ui: DecisionView; count: number }): JSX.Element {
   const { at, ui } = props;
   const rows = React.useMemo(() => attackRows(at.attack, props.count), [at, props.count]);
-  return <AnalysisPanel side="attack" count={props.count} rows={rows} shown={ui.shown.attack} seated={ALL_SEATED}
-    onShown={on => ui.changeShown('attack', on)} hover={ui.hover} onHover={ui.setHover} onPoint={pointed => ui.setPointed(pointed && { side: 'attack', ...pointed })}
+  return <AnalysisPanel side="attack" count={props.count} rows={rows} enabled={ui.shown.attack} peeking={ui.peeking === 'attack'} seated={ALL_SEATED}
+    onShown={on => ui.changeShown('attack', on)} hover={ui.hoverFor('attack')} onHover={ui.setHover}
+    onPoint={pointed => ui.setPointed(pointed && { side: 'attack', ...pointed })}
     pointed={ui.pointed} onZoom={ui.setZoom.attack} />;
 }
 
@@ -85,19 +105,7 @@ export function DecisionBoard(props: { at: DecisionAt; ui: DecisionView; names: 
   & Pick<BoardProps, 'models' | 'open' | 'onRound' | 'onTurns' | 'onRiverJump'>): JSX.Element {
   const { at, ui, names, ...rest } = props;
   return <Board state={at.state} viewer={at.review.seat} names={names} decision={at.decision} odds={ui.odds}
-    declaring={ui.declaring} onDeclaring={ui.setDeclaring} believed={at.believed} hover={ui.hover} onHover={ui.setHover} {...rest} />;
-}
-
-/** The header's switch for the marks on the table; off while there is no analysis to mark. */
-export function OddsSwitch(props: { ui: DecisionView; disabled: boolean }): JSX.Element {
-  const t = useStrings(strings);
-  return (
-    <label className="od-switch">
-      <input type="checkbox" checked={props.ui.odds} disabled={props.disabled} onChange={e => props.ui.changeOdds(e.target.checked)} />
-      <span className="hand-sort-switch" aria-hidden="true" />
-      <span>{t.navOdds}</span>
-    </label>
-  );
+    declaring={ui.declaring} onDeclaring={ui.setDeclaring} believed={at.believed} hover={ui.hoverFor('hands')} onHover={ui.setHover} {...rest} />;
 }
 
 /** The pointed move enlarged, as each panel that is on and drawn names it. */

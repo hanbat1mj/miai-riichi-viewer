@@ -14,6 +14,7 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+import { copyEvents } from '../board/replay.js';
 import type { MjaiEvent } from '../review/review.js';
 import { payments } from './order.js';
 import type { Position } from './record.js';
@@ -22,7 +23,6 @@ import { EMPTY, HIDDEN, sortTiles } from '../board/tiles.js';
 type Ref = { at: number; slot?: number };
 type Held = { pai: string; ref: Ref; unknown: boolean };
 const sourceKey = (ref: Ref) => `${ref.at}:${ref.slot ?? 'draw'}`;
-const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 /** A source the record does not name: unknown, or still to be chosen. */
 const unnamed = (pai: string) => pai === HIDDEN || pai === EMPTY;
 /** A source's tile as the record writes it: a tile still to be chosen is not named there. */
@@ -118,7 +118,7 @@ export function observe(events: MjaiEvent[], seat: number, hand: string[], draw:
 /** A field-only edit leaves every timed observation intact. A raw MJAI prefix can
  * also be edited; attach its current observation when it first becomes a shareable position. */
 export function fieldRecord(p: Position): MjaiEvent[] {
-  const events = structuredClone(p.events);
+  const events = copyEvents(p.events);
   if (events[events.length - 1].tehai_seat === undefined) {
     const current = concealed(p.events, p.seat);
     observe(events, p.seat, current.hand, current.pending ? current.drawn : null);
@@ -130,7 +130,7 @@ export function fieldRecord(p: Position): MjaiEvent[] {
  * observation back to that instant. An unnamed draw that stood in for a hand cut leaves with that cut. The
  * observation belongs on the retained prefix; its unknown concealed sources stay unknown. */
 export function historyThrough(p: Position, at: number): Position {
-  const events = copy(p.events.slice(0, at + 1));
+  const events = copyEvents(p.events.slice(0, at + 1));
   const end = events[at];
   // The viewer's draw at the decision is the draw slot's: a cut before it sets the tile aside.
   const draw = inventory(p.events, p.seat).drawn;
@@ -199,7 +199,7 @@ export class EditSources {
 
   constructor(readonly position: Position) {
     const { seat, events } = position;
-    this.events = structuredClone(events);
+    this.events = copyEvents(events);
     this.origin = inventory(events, seat);
     this.heldSources = new Set(this.origin.held.map(tile => sourceKey(tile.ref)));
     this.facts = new Map(this.origin.sources.map(tile => [sourceKey(tile.ref), tile.pai]));
