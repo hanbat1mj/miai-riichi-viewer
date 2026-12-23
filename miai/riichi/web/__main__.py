@@ -45,7 +45,7 @@ from miai.server.revision import running_commit
 # What one visitor may have in a rolling day (allowances.py).
 REVIEWS, EDITS = 40, 200
 # New work is refused rather than fill the machine's disk.
-FREE_DISK_BYTES = 10 << 30
+FREE_DISK_BYTES = 3 << 30
 
 
 class SilentSender(LocalSender):
