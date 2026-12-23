@@ -806,7 +806,9 @@ button.center-meta:hover .left { color: var(--text); }
 .report-luck b { color: var(--text); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 .report-luck b.neg { color: var(--bad); }
 .report-luck .luck-sum .fit-line > span + span { margin-left: 8px; }
-.report-luck .luck-verdict { padding: 0 8px; border-radius: 999px; background: var(--bg-page); color: var(--text); }
+.report-luck .luck-verdicts { display: flex; gap: 4px; }
+.report-luck .luck-verdicts > span { padding: 0 8px; border-radius: 999px; background: var(--bg-page); color: var(--text); }
+.report-luck .luck-verdicts > .bad { color: var(--bad); }
 /* Four boxes, the rating's wider for its stars. Every box has the same label line over the same value line, so labels
    and figures line up across the row. */
 .report-rates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.45fr); gap: 8px; }

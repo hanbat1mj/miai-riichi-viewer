@@ -377,13 +377,16 @@ export function luckOf(review: Review): LuckSplit | null {
   return { result, skill, luck: result - skill, hands };
 }
 
-/** Which of the two the result mostly came from: luck, good or bad, past two thirds of both; skill under a third. */
-export function luckVerdict(split: LuckSplit): 'luckGood' | 'luckBad' | 'skill' | 'even' {
-  const luck = Math.abs(split.luck), skill = Math.abs(split.skill);
-  if (luck + skill < 1) return 'even';
-  const share = luck / (luck + skill);
-  if (share >= 2 / 3) return split.luck > 0 ? 'luckGood' : 'luckBad';
-  return share <= 1 / 3 ? 'skill' : 'even';
+export type LuckVerdict = 'good' | 'even' | 'bad';
+
+/** How much luck reads as good or bad, in pt: half of the average step between two finishing places. */
+export function luckLineOf(review: Review): number {
+  const { place_points: placePoints, points_per_pt: perPt } = review;
+  return (placePoints[0] - placePoints[placePoints.length - 1]) / (placePoints.length - 1) / 2 / perPt!;
+}
+
+export function luckVerdict(split: LuckSplit, line: number): LuckVerdict {
+  return split.luck >= line ? 'good' : split.luck <= -line ? 'bad' : 'even';
 }
 
 /** A pt figure to one decimal with its sign; a minus is the typographic one. */
