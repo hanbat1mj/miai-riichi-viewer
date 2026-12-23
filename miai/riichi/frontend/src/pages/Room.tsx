@@ -29,6 +29,8 @@ import { useTilesReady } from '../board/Tile';
 import { useRequestCheck } from '../requestCheck';
 import { useModelReviews } from '../review/models';
 import { useSettle } from '../settle';
+import { usePhone } from '../phone/usePhone';
+import { PhoneRoom, PhoneShell } from '../phone/PhoneRoom';
 import { WEB } from '../web/edition';
 import { webStrings } from '../web/strings';
 import type { MainReview } from '../review/models';
@@ -60,6 +62,9 @@ export default function Room(props: RoomProps): JSX.Element {
   // The table is drawn only with every tile face decoded, so no tile shows blank for a moment.
   const tilesReady = useTilesReady();
   const settle = useSettle();
+  // A phone has its own screens in place of the scaled canvas; turning it on its side brings the canvas back at the step.
+  const phone = usePhone();
+  const Shell = phone ? PhoneShell : RoomShell;
   // Simulate and Take over open a page of their own (Branch), which runs the host's check and asks the server.
   const branching: BranchActions = {
     simulate: (at, belief) => `/r/${shownId}/simulate/${at}/${belief}`,
@@ -100,26 +105,27 @@ export default function Room(props: RoomProps): JSX.Element {
   const keepStep = (step: number) => settle.after(() => window.history.replaceState(window.history.state, '',
     `${window.location.pathname}${searchWithStep(window.location.search, step)}${window.location.hash}`));
   const connected = !offline;
-  function body(layout: CanvasLayout): JSX.Element {
+  function body(layout: CanvasLayout | null): JSX.Element {
     if (models !== null && tilesReady) {
+      if (layout === null) return <PhoneRoom models={models} initialStep={stepInSearch(window.location.search)} onStep={keepStep} onHome={home} branching={branching} />;
       return <RoomView layout={layout} initialHover={null} models={models} initialStep={stepInSearch(window.location.search)} onStep={keepStep} onHome={home} branching={branching} />;
     } else if (models !== null) {
-      return <RoomShell onHome={home} connected={connected} message={t.loading} />;
+      return <Shell onHome={home} connected={connected} message={t.loading} />;
     } else if (error !== null) {
-      return <RoomShell onHome={home} connected={connected} message={WEB && error instanceof ServerError && error.code === 'review_not_found' ? web.notHere : errorText(error)} detail={<BackHome label={t.backHome} onHome={home} />} />;
+      return <Shell onHome={home} connected={connected} message={WEB && error instanceof ServerError && error.code === 'review_not_found' ? web.notHere : errorText(error)} detail={<BackHome label={t.backHome} onHome={home} />} />;
     } else if (status?.status === 'failed') {
-      return <RoomShell onHome={home} connected={connected} message={playerErrorText(status.error as PlayerErrorCode)} detail={<BackHome label={t.backHome} onHome={home} />} />;
+      return <Shell onHome={home} connected={connected} message={playerErrorText(status.error as PlayerErrorCode)} detail={<BackHome label={t.backHome} onHome={home} />} />;
     } else if (status?.status === 'queued' || status?.status === 'running') {
       // One bar per phase: the wait's runs down, then the review's own fills from nothing in the same place.
       const message = status.status === 'queued' ? t.queued(status.ahead) : t.running;
-      return <RoomShell onHome={home} connected={connected} message={message}
+      return <Shell onHome={home} connected={connected} message={message}
         detail={<ReviewProgress key={`${status.id}:${status.status}`} elapsed={status.elapsed} estimate={status.estimate}
           waiting={status.status === 'queued'} label={message} />} />;
     } else {
-      return <RoomShell onHome={home} connected={connected} message={t.loading} />;
+      return <Shell onHome={home} connected={connected} message={t.loading} />;
     }
   }
-  return <><CanvasFrame portrait={REVIEW_PORTRAIT}>{body}</CanvasFrame><div className="review-check">{check.slot}</div></>;
+  return <>{phone ? body(null) : <CanvasFrame portrait={REVIEW_PORTRAIT}>{body}</CanvasFrame>}<div className="review-check">{check.slot}</div></>;
 }
 
 function BackHome(props: { label: string; onHome: () => void }): JSX.Element {

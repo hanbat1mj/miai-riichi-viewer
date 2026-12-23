@@ -27,7 +27,7 @@ import type { Review } from './review';
 const LOSS_PER_STAR = 0.06;
 
 /** The big blunders among the judged decisions; null where the review says nothing of what a move gives up. */
-function bigBlundersOf(review: Review): number | null {
+export function bigBlundersOf(review: Review): number | null {
   if (review.decisions.some(d => d.bad && d.options[0].reward === null)) return null;
   return review.decisions.filter(d => faultOf(d) === 'big').length;
 }
@@ -40,8 +40,8 @@ export function starsFor(meanLoss: number): number {
 
 /** The stars mid-rank players get lie between these: from the higher on a game was played well, down to the lower badly.
  *  `skill` of the split says nothing of that alone, as it is measured against Miai and never above 0. */
-const PLAYED_WELL = 4, PLAYED_BADLY = 2;
-const skillVerdict = (stars: number) => (stars >= PLAYED_WELL ? 'good' : stars <= PLAYED_BADLY ? 'bad' : 'even');
+export const PLAYED_WELL = 4, PLAYED_BADLY = 2;
+export const skillVerdict = (stars: number) => (stars >= PLAYED_WELL ? 'good' : stars <= PLAYED_BADLY ? 'bad' : 'even');
 
 /** A five-point star in a 24 unit square, its points rounded. */
 const STAR = 'M12 2.6l2.82 5.72c.15.3.43.5.76.55l6.31.92c.82.12 1.15 1.13.55 1.71l-4.56 4.45c-.24.23-.35.57-.29.9l1.08 6.28c.14.82-.72 1.44-1.45 1.06l-5.65-2.97a1 1 0 0 0-.93 0l-5.65 2.97c-.73.38-1.59-.24-1.45-1.06l1.08-6.28c.06-.33-.05-.67-.29-.9L2.24 11.5c-.6-.58-.27-1.59.55-1.71l6.31-.92c.33-.05.61-.25.76-.55z';

@@ -43,6 +43,8 @@ import { webStrings } from '../web/strings';
 import { Original, WebFooter, useServerOff } from '../web/Web';
 import { HeldReviews } from '../web/HeldReviews';
 import PlayerSwitch from './PlayerSwitch';
+import { PhoneHome } from '../phone/PhoneHome';
+import { usePhone } from '../phone/usePhone';
 
 interface ModelList {
   revision: string;
@@ -90,12 +92,14 @@ export default function Home(props: HomeProps): JSX.Element {
     window.addEventListener('focus', read);
     return () => { live = false; window.removeEventListener('focus', read); };
   }, []);
+  const home = useHome(WEB ? { ...props, tab: 'review' } : props, useRequestCheck, readReviewLog, desktop ? desktopModels(list) : standardModels);
+  const phone = usePhone();
   const {
     check, playCheck, record, editor, majsoulDisabled, unread,
     name, setName, players, onPlayers, length, setLength, starting, playError, onPlay,
     playRows, opponentRow, pickOpponent, seatLabel, logSeats, names, reviewers, reviewerChosen, pickReviewer, canReview, onReview,
     services,
-  } = useHome(WEB ? { ...props, tab: 'review' } : props, useRequestCheck, readReviewLog, desktop ? desktopModels(list) : standardModels);
+  } = home;
   const { tab, onTab, text, kind, seat, setSeat, busy, error, setLeft, onPaste, onChange, canRead, read, openGame } = record;
   // The web edition has no tables. A Mahjong Soul link its window cannot read now is the official site's to read.
   const reviewTab = WEB || tab === 'review';
@@ -113,6 +117,11 @@ export default function Home(props: HomeProps): JSX.Element {
     void openGame(desktop.gameLog(libraryGame.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per mount, that is per history entry; a language change must not reload it
   }, []);
+
+  if (phone) {
+    return <PhoneHome home={home} navigate={props.navigate} elsewhere={majsoulElsewhere} startError={listError}
+      linkError={error?.at === 'link' && majsoulElsewhere ? `${error.text} ${web.majsoul}` : linkError} />;
+  }
 
   return (
     <div className="page page-home">

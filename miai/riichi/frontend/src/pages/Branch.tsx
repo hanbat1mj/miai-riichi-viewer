@@ -23,6 +23,8 @@ import { leaveTables, liveSessions } from './LiveRoom';
 import { strings } from '../i18n';
 import { REVIEW_PORTRAIT } from '../review/roomLayout';
 import { RoomShell } from '../review/RoomView';
+import { PhoneShell } from '../phone/PhoneRoom';
+import { usePhone } from '../phone/usePhone';
 
 /** What a review's frame is played on as: Miai at every seat, or the player at the review's seat. */
 export type BranchKind = 'simulate' | 'take-over';
@@ -67,14 +69,15 @@ export default function Branch(props: BranchProps): JSX.Element {
     return () => request.abort();
   }, [check.ready, check.headers, review, kind, at, belief]);
 
+  const phone = usePhone();
   const home = () => props.navigate('/');
   const waiting = kind === 'simulate' ? t.sending : t.starting;
-  return (
-    <CanvasFrame portrait={REVIEW_PORTRAIT}>
-      <RoomShell onHome={home} connected={error === null || !unreachable(error)} message={error === null ? waiting : errorText(error)}
-        detail={error === null
-          ? <div className="branch-check">{check.slot}</div>
-          : <button type="button" className="action-btn" onClick={home}>{t.backHome}</button>} />
-    </CanvasFrame>
+  const Shell = phone ? PhoneShell : RoomShell;
+  const shell = (
+    <Shell onHome={home} connected={error === null || !unreachable(error)} message={error === null ? waiting : errorText(error)}
+      detail={error === null
+        ? <div className="branch-check">{check.slot}</div>
+        : <button type="button" className="action-btn" onClick={home}>{t.backHome}</button>} />
   );
+  return phone ? shell : <CanvasFrame portrait={REVIEW_PORTRAIT}>{shell}</CanvasFrame>;
 }
